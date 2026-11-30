@@ -1612,7 +1612,8 @@
             game.tiltEdgeWidth = edgeWidth;
             drawField();
             const shadowX = tiltSide === 'left' ? -edgeWidth : tiltSide === 'right' ? edgeWidth : 0;
-            elements.startTitle.style.textShadow = `0 0 20px rgba(198, 243, 107, .5), 3px 3px 0 #1a2e1b, ${shadowX.toFixed(2)}px 0 2px rgba(198, 243, 107, .9)`;
+            const tiltLayer = shadowX !== 0 ? `, ${shadowX.toFixed(2)}px 0 0 #fff` : '';
+            elements.startTitle.style.textShadow = `0 0 20px rgba(198, 243, 107, .5), 3px 3px 0 #1a2e1b${tiltLayer}`;
         }
         if (game.tiltStatus !== tiltLabel) {
             updateDebugStatus(tiltLabel);
