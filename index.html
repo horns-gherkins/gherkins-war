@@ -26,6 +26,14 @@
             <button id="btn-settings" class="menu-btn menu-btn--inactive" disabled aria-disabled="true">Settings</button>
             <button id="btn-enter-code" class="menu-btn menu-btn--inactive" disabled aria-disabled="true">Enter Code</button>
         </nav>
+
+        <div id="motion-prompt" class="motion-prompt" role="dialog" aria-modal="true" aria-labelledby="motion-prompt-title" hidden>
+            <div class="motion-prompt-card">
+                <h1 id="motion-prompt-title">Enable motion access?</h1>
+                <p>Motion access is used to show the field tilt effect. Your device may ask you to allow it.</p>
+                <button id="motion-enable" type="button">Enable motion</button>
+            </div>
+        </div>
     </div>
 
     <div id="level-intro" class="overlay-screen" aria-live="assertive" hidden>
@@ -86,15 +94,7 @@
         </div>
 
         <output id="debug-status" class="debug-status" aria-live="polite"></output>
-
-        <div id="motion-prompt" class="motion-prompt" role="dialog" aria-modal="true" aria-labelledby="motion-prompt-title" hidden>
-            <div class="motion-prompt-card">
-                <h1 id="motion-prompt-title">Enable motion access?</h1>
-                <p>Motion access is used to show the field tilt effect. Your device may ask you to allow it.</p>
-                <button id="motion-enable" type="button">Enable motion</button>
-            </div>
-        </div>
     </main>
-    <script src="game.js?v=54"></script>
+    <script src="game.js?v=55"></script>
 </body>
 </html>
