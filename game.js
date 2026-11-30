@@ -1611,9 +1611,13 @@
             game.tiltSide = tiltSide;
             game.tiltEdgeWidth = edgeWidth;
             drawField();
-            const shadowX = tiltSide === 'left' ? -edgeWidth : tiltSide === 'right' ? edgeWidth : 0;
-            const tiltLayer = shadowX !== 0 ? `, ${shadowX.toFixed(2)}px 0 0 #fff` : '';
-            elements.startTitle.style.textShadow = `0 0 20px rgba(198, 243, 107, .5), 3px 3px 0 #1a2e1b${tiltLayer}`;
+            const steps = Math.round(edgeWidth);
+            const dir = tiltSide === 'left' ? -1 : tiltSide === 'right' ? 1 : 0;
+            let tiltLayers = '';
+            for (let i = 1; i <= steps; i++) {
+                tiltLayers += `, ${i * dir}px 0 0 #fff`;
+            }
+            elements.startTitle.style.textShadow = `0 0 20px rgba(198, 243, 107, .5), 3px 3px 0 #1a2e1b${tiltLayers}`;
         }
         if (game.tiltStatus !== tiltLabel) {
             updateDebugStatus(tiltLabel);
