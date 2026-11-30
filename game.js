@@ -1760,6 +1760,7 @@
         game.isBossTeleporting = false;
         game.playerPortalLock = null;
         game.bossPortalLock = null;
+        game.lockedDirection = null;
 
         const levelColumns = game.columns;
         const levelRows = game.rows;
