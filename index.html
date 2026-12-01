@@ -12,7 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
-    <link rel="stylesheet" href="style.css?v=61">
+    <link rel="stylesheet" href="style.css?v=65">
 </head>
 <body>
     <div id="start-screen" class="start-screen" role="dialog" aria-modal="true" aria-label="Main menu">
@@ -23,7 +23,7 @@
         <nav class="start-menu" aria-label="Main menu options">
             <button id="btn-resume" class="menu-btn menu-btn--inactive" disabled aria-disabled="true">Resume</button>
             <button id="btn-new-game" class="menu-btn">New Game</button>
-            <button id="btn-settings" class="menu-btn menu-btn--inactive" disabled aria-disabled="true">Settings</button>
+            <button id="btn-settings" class="menu-btn">Settings</button>
             <button id="btn-enter-code" class="menu-btn menu-btn--inactive" disabled aria-disabled="true">Enter Code</button>
         </nav>
 
@@ -54,6 +54,33 @@
     <div id="victory" class="overlay-screen" role="dialog" aria-modal="true" hidden>
         <p class="overlay-title">Victory!</p>
         <button id="btn-victory-menu" class="menu-btn">Main Menu</button>
+    </div>
+
+    <div id="settings-screen" class="settings-screen" role="dialog" aria-modal="true" aria-label="Settings" hidden>
+        <h2 class="settings-title">Settings</h2>
+        <div class="settings-rows">
+            <div class="settings-row">
+                <div class="settings-row-header">
+                    <label class="settings-label" for="music-volume">Music</label>
+                    <label class="settings-toggle" aria-label="Music on/off">
+                        <input id="music-enabled" type="checkbox" checked>
+                        <span class="settings-toggle-track"><span class="settings-toggle-thumb"></span></span>
+                    </label>
+                </div>
+                <input id="music-volume" class="settings-slider" type="range" min="0" max="1" step="0.01" aria-label="Music volume">
+            </div>
+            <div class="settings-row">
+                <div class="settings-row-header">
+                    <label class="settings-label" for="sfx-volume">Sounds</label>
+                    <label class="settings-toggle" aria-label="Sounds on/off">
+                        <input id="sfx-enabled" type="checkbox" checked>
+                        <span class="settings-toggle-track"><span class="settings-toggle-thumb"></span></span>
+                    </label>
+                </div>
+                <input id="sfx-volume" class="settings-slider" type="range" min="0" max="1" step="0.01" aria-label="Sound effects volume">
+            </div>
+        </div>
+        <button id="btn-settings-back" class="menu-btn">Back</button>
     </div>
 
     <div id="confirm-dialog" class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-msg" hidden>
@@ -95,6 +122,6 @@
 
         <output id="debug-status" class="debug-status" aria-live="polite"></output>
     </main>
-    <script src="game.js?v=57"></script>
+    <script src="game.js?v=70"></script>
 </body>
 </html>

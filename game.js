@@ -35,6 +35,18 @@
     const CELL_TOP_OFFSET = 0.3;
     const BOSS_MOVE_ANIM_MS = 150;
 
+    const AUDIO_MUSIC_INTRO = 'assets/sounds/intro.ogg';
+    const AUDIO_MUSIC_MAIN = 'assets/sounds/main.ogg';
+    const AUDIO_SFX_FILES = {
+        move: 'assets/sounds/sfx_move.ogg',
+        shoot: 'assets/sounds/sfx_shoot.ogg',
+        minigun: 'assets/sounds/sfx_minigun.ogg',
+        damage: 'assets/sounds/sfx_damage.ogg',
+        levelend: 'assets/sounds/sfx_levelend.ogg',
+    };
+    const DEFAULT_MUSIC_VOLUME = 0.25;
+    const DEFAULT_SFX_VOLUME = 0.25;
+
     const DIRECTIONS = {
         u: { x: 0, y: -1 },
         r: { x: 1, y: 0 },
@@ -144,6 +156,13 @@
         victory: document.querySelector('#victory'),
         btnVictoryMenu: document.querySelector('#btn-victory-menu'),
         startTitle: document.querySelector('.start-title'),
+        btnSettings: document.querySelector('#btn-settings'),
+        settingsScreen: document.querySelector('#settings-screen'),
+        btnSettingsBack: document.querySelector('#btn-settings-back'),
+        musicSlider: document.querySelector('#music-volume'),
+        sfxSlider: document.querySelector('#sfx-volume'),
+        musicToggle: document.querySelector('#music-enabled'),
+        sfxToggle: document.querySelector('#sfx-enabled'),
     };
 
     const game = {
@@ -198,6 +217,11 @@
         tiltSide: null,
         tiltEdgeWidth: 0,
         tiltStatus: null,
+        introMusicTimer: null,
+        musicVolume: DEFAULT_MUSIC_VOLUME,
+        sfxVolume: DEFAULT_SFX_VOLUME,
+        musicEnabled: true,
+        sfxEnabled: true,
     };
 
     // Shared tile and randomization helpers.
@@ -950,6 +974,7 @@
         }
 
         if (move.x !== game.player.x || move.y !== game.player.y) {
+            playSfx('move');
             const visual = getCharacterVisual('player', performance.now());
             const from = {
                 x: visual.x + visual.offsetX,
@@ -1106,6 +1131,7 @@
     }
 
     function fireBossDirection(direction) {
+        if (game.boss.type !== 'b') playSfx('shoot');
         const until = performance.now() + FIRE_FLASH_MS;
         game.boss.direction = direction;
         game.bossFireFlash = { direction, until };
@@ -1125,6 +1151,7 @@
             if (game.bossBurstActive) return;
             game.bossBurstActive = true;
             game.bossBurstCount = 0;
+            playSfx('minigun');
             fireBurstShot(direction);
         } else {
             fireBossDirection(direction);
@@ -1153,6 +1180,7 @@
 
     function firePlayer() {
         if (game.paused) return;
+        playSfx('shoot');
         const dir = game.player.direction;
         const until = performance.now() + FIRE_FLASH_MS;
         game.playerFireFlash = { direction: dir, until };
@@ -1266,6 +1294,7 @@
     }
 
     function applyDamage(target, shotDirection) {
+        playSfx('damage');
         const hitDir = OPPOSITE_DIR[shotDirection];
         if (target === 'player') {
             game.playerHp--;
@@ -1636,6 +1665,168 @@
         document.removeEventListener('pointerdown', startImmersiveMode);
     }
 
+    // Audio engine.
+    const audio = {
+        ctx: null,
+        musicGain: null,
+        sfxGain: null,
+        musicEl: null,
+        musicSource: null,
+        sfxBuffers: {},
+        unlocked: false,
+        currentUrl: null,
+    };
+
+    function getAudioContext() {
+        if (!audio.ctx) {
+            audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            audio.musicGain = audio.ctx.createGain();
+            audio.sfxGain = audio.ctx.createGain();
+            audio.musicGain.gain.value = game.musicVolume;
+            audio.sfxGain.gain.value = game.sfxVolume;
+            audio.musicGain.connect(audio.ctx.destination);
+            audio.sfxGain.connect(audio.ctx.destination);
+        }
+        return audio.ctx;
+    }
+
+    function unlockAudio() {
+        if (audio.unlocked) return;
+        audio.unlocked = true;
+        const ctx = getAudioContext();
+        void (ctx.state === 'suspended' ? ctx.resume() : Promise.resolve()).then(() => {
+            startMusicEl(audio.currentUrl ?? AUDIO_MUSIC_INTRO, true);
+            preloadSfx();
+        });
+    }
+
+    function preloadSfx() {
+        for (const [key, url] of Object.entries(AUDIO_SFX_FILES)) {
+            fetch(url)
+                .then((r) => r.arrayBuffer())
+                .then((buf) => getAudioContext().decodeAudioData(buf))
+                .then((decoded) => { audio.sfxBuffers[key] = decoded; })
+                .catch(() => {});
+        }
+    }
+
+    function playSfx(key) {
+        if (!audio.unlocked || !game.sfxEnabled) return;
+        const buffer = audio.sfxBuffers[key];
+        if (!buffer) return;
+        const source = getAudioContext().createBufferSource();
+        source.buffer = buffer;
+        source.connect(audio.sfxGain);
+        source.start();
+    }
+
+    function startMusicEl(url, loop) {
+        if (audio.musicEl) {
+            audio.musicEl.pause();
+            if (audio.musicSource) { audio.musicSource.disconnect(); audio.musicSource = null; }
+            audio.musicEl = null;
+        }
+        if (!game.musicEnabled) return;
+        const el = new Audio(url);
+        el.loop = loop ?? true;
+        el.crossOrigin = 'anonymous';
+        audio.musicEl = el;
+        const source = getAudioContext().createMediaElementSource(el);
+        source.connect(audio.musicGain);
+        audio.musicSource = source;
+        void el.play().catch(() => {});
+    }
+
+    function playMusic(url, loop) {
+        audio.currentUrl = url;
+        if (!audio.unlocked) return;
+        startMusicEl(url, loop ?? true);
+    }
+
+    function pauseMusic() {
+        if (audio.musicEl && !audio.musicEl.paused) audio.musicEl.pause();
+    }
+
+    function resumeMusic() {
+        if (!audio.unlocked || !game.musicEnabled) return;
+        if (audio.musicEl && audio.musicEl.paused) {
+            void audio.musicEl.play().catch(() => {});
+        } else if (!audio.musicEl && audio.currentUrl) {
+            startMusicEl(audio.currentUrl, true);
+        }
+    }
+
+    function loadAudioSettings() {
+        const mv = parseFloat(localStorage.getItem('musicVolume'));
+        const sv = parseFloat(localStorage.getItem('sfxVolume'));
+        if (!isNaN(mv)) game.musicVolume = mv;
+        if (!isNaN(sv)) game.sfxVolume = sv;
+        const me = localStorage.getItem('musicEnabled');
+        const se = localStorage.getItem('sfxEnabled');
+        if (me !== null) game.musicEnabled = me !== 'false';
+        if (se !== null) game.sfxEnabled = se !== 'false';
+    }
+
+    function saveAudioSettings() {
+        localStorage.setItem('musicVolume', String(game.musicVolume));
+        localStorage.setItem('sfxVolume', String(game.sfxVolume));
+        localStorage.setItem('musicEnabled', String(game.musicEnabled));
+        localStorage.setItem('sfxEnabled', String(game.sfxEnabled));
+    }
+
+    function showSettings() {
+        elements.settingsScreen.removeAttribute('hidden');
+        elements.musicSlider.value = String(game.musicVolume);
+        elements.sfxSlider.value = String(game.sfxVolume);
+        elements.musicToggle.checked = game.musicEnabled;
+        elements.sfxToggle.checked = game.sfxEnabled;
+    }
+
+    function hideSettings() {
+        elements.settingsScreen.hidden = true;
+    }
+
+    function bindSettingsControls() {
+        elements.btnSettings.addEventListener('click', showSettings);
+
+        elements.btnSettingsBack.addEventListener('click', () => {
+            hideSettings();
+            elements.startScreen.removeAttribute('hidden');
+        });
+
+        elements.musicToggle.addEventListener('change', () => {
+            game.musicEnabled = elements.musicToggle.checked;
+            if (!game.musicEnabled) {
+                pauseMusic();
+            } else {
+                resumeMusic();
+            }
+            saveAudioSettings();
+        });
+
+        elements.sfxToggle.addEventListener('change', () => {
+            game.sfxEnabled = elements.sfxToggle.checked;
+            saveAudioSettings();
+        });
+
+        elements.musicSlider.addEventListener('input', () => {
+            game.musicVolume = parseFloat(elements.musicSlider.value);
+            if (audio.musicGain) audio.musicGain.gain.value = game.musicVolume;
+            if (game.musicVolume === 0) {
+                pauseMusic();
+            } else {
+                resumeMusic();
+            }
+            saveAudioSettings();
+        });
+
+        elements.sfxSlider.addEventListener('input', () => {
+            game.sfxVolume = parseFloat(elements.sfxSlider.value);
+            if (audio.sfxGain) audio.sfxGain.gain.value = game.sfxVolume;
+            saveAudioSettings();
+        });
+    }
+
     // Control bindings and game startup.
     function bindControls() {
         elements.joystick.addEventListener('pointerdown', (event) => {
@@ -1681,17 +1872,19 @@
         if (game.bossBurstTimer) { clearTimeout(game.bossBurstTimer); game.bossBurstTimer = null; }
         clearJoystickMove();
         clearKeyboardMove();
+        pauseMusic();
     }
 
     function resumeGame() {
         game.paused = false;
         scheduleBossMove();
+        resumeMusic();
     }
 
     function showStartMenu(gameStarted) {
         pauseGame();
+        startMusicEl(AUDIO_MUSIC_INTRO, true);
         elements.startScreen.removeAttribute('hidden');
-        elements.startScreen.style.display = '';
         if (gameStarted) {
             elements.btnResume.disabled = false;
             elements.btnResume.setAttribute('aria-disabled', 'false');
@@ -1702,7 +1895,6 @@
 
     function hideStartMenu() {
         elements.startScreen.hidden = true;
-        elements.startScreen.style.display = 'none';
         elements.ingameMenuBtn.hidden = false;
     }
 
@@ -1726,18 +1918,26 @@
     function showLevelComplete() {
         pauseGame();
         clearShots();
+        pauseMusic();
+        playSfx('levelend');
+        game.introMusicTimer = setTimeout(() => playMusic(AUDIO_MUSIC_INTRO), 2000);
         elements.levelComplete.hidden = false;
     }
 
     function showGameOver() {
         pauseGame();
         clearShots();
+        pauseMusic();
+        playMusic(AUDIO_MUSIC_INTRO);
         elements.gameOver.hidden = false;
     }
 
     function showVictory() {
         pauseGame();
         clearShots();
+        pauseMusic();
+        playSfx('levelend');
+        game.introMusicTimer = setTimeout(() => playMusic(AUDIO_MUSIC_INTRO), 2000);
         elements.victory.hidden = false;
     }
 
@@ -1787,9 +1987,14 @@
     }
 
     function startLevelWithIntro(index) {
+        if (game.introMusicTimer) { clearTimeout(game.introMusicTimer); game.introMusicTimer = null; }
+        playMusic(AUDIO_MUSIC_INTRO);
         const loadPromise = loadLevelAtIndex(index);
         showLevelIntro(index + 1, () => {
-            void loadPromise.then(() => resumeGame()).catch((error) => {
+            void loadPromise.then(() => {
+                playMusic(AUDIO_MUSIC_MAIN);
+                resumeGame();
+            }).catch((error) => {
                 console.error('Failed to load level', index, error);
             });
         });
@@ -1880,8 +2085,19 @@
         game.chiliSpriteBounds = computeSpriteTightBounds(context, SPRITES.chili);
         game.miniSpriteBounds = computeSpriteTightBounds(context, SPRITES.mini);
 
+        loadAudioSettings();
         bindControls();
         bindMenuControls();
+        bindSettingsControls();
+        document.addEventListener('pointerdown', unlockAudio, { once: true });
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                pauseMusic();
+            } else if (!game.paused) {
+                resumeMusic();
+            }
+        });
+        playMusic(AUDIO_MUSIC_INTRO);
         chooseDimensions();
         requestAnimationFrame(drawField);
         updateDebugStatus();
