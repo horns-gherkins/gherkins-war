@@ -34,6 +34,15 @@
     const PORTAL_ANIM_MS = 180;
     const CELL_TOP_OFFSET = 0.3;
     const BOSS_MOVE_ANIM_MS = 150;
+    const BOSS_DEFEAT_SPIN_STEPS = 8;
+    const BOSS_DEFEAT_SPIN_STEP_MS = 150;
+    const BOSS_DEFEAT_SHAKE_MS = 300;
+    const BOSS_DEFEAT_SHAKE_PX = 2;
+    const BOSS_DEFEAT_CIRCLE1_MS = 400;
+    const BOSS_DEFEAT_CIRCLE2_MS = 400;
+    const BOSS_DEFEAT_CIRCLE3_MS = 400;
+    const BOSS_DEFEAT_PAUSE_MS = 500;
+    const BOSS_DEFEAT_SPIN_DIRS = ['l', 'u', 'r', 'd'];
 
     const AUDIO_MUSIC_INTRO = 'assets/sounds/intro.ogg';
     const AUDIO_MUSIC_MAIN = 'assets/sounds/main.ogg';
@@ -105,6 +114,8 @@
             up: { x: 180, y: 180, width: 60, height: 60 },
             down: { x: 240, y: 160, width: 60, height: 60 },
         },
+        defeatCircle1: { x: 240, y: 240, width: 60, height: 60 },
+        defeatCircle2: { x: 300, y: 240, width: 60, height: 60 },
     };
 
     // Bounds are measured from each source sprite; bodyCenterX excludes the minigun.
@@ -217,6 +228,7 @@
         tiltSide: null,
         tiltEdgeWidth: 0,
         tiltStatus: null,
+        bossDefeatAnim: null,
         introMusicTimer: null,
         musicVolume: DEFAULT_MUSIC_VOLUME,
         sfxVolume: DEFAULT_SFX_VOLUME,
@@ -489,6 +501,50 @@
         drawField();
     }
 
+    function advanceBossDefeatAnim(now) {
+        const anim = game.bossDefeatAnim;
+        if (!anim) return;
+        const elapsed = now - anim.startMs;
+        if (anim.phase === 'spin') {
+            const step = Math.floor(elapsed / BOSS_DEFEAT_SPIN_STEP_MS);
+            if (step < BOSS_DEFEAT_SPIN_STEPS) {
+                game.boss.direction = BOSS_DEFEAT_SPIN_DIRS[step % BOSS_DEFEAT_SPIN_DIRS.length];
+            } else {
+                anim.phase = 'shake';
+                anim.startMs = now;
+            }
+        } else if (anim.phase === 'shake') {
+            if (elapsed >= BOSS_DEFEAT_SHAKE_MS) {
+                anim.phase = 'circle1';
+                anim.startMs = now;
+            }
+        } else if (anim.phase === 'circle1') {
+            if (elapsed >= BOSS_DEFEAT_CIRCLE1_MS) {
+                anim.phase = 'circle2';
+                anim.startMs = now;
+            }
+        } else if (anim.phase === 'circle2') {
+            if (elapsed >= BOSS_DEFEAT_CIRCLE2_MS) {
+                anim.phase = 'circle3';
+                anim.startMs = now;
+            }
+        } else if (anim.phase === 'circle3') {
+            if (elapsed >= BOSS_DEFEAT_CIRCLE3_MS) {
+                anim.phase = 'pause';
+                anim.startMs = now;
+            }
+        } else if (anim.phase === 'pause') {
+            if (elapsed >= BOSS_DEFEAT_PAUSE_MS) {
+                game.bossDefeatAnim = null;
+                if (anim.isLastLevel) {
+                    showVictory();
+                } else {
+                    showLevelComplete();
+                }
+            }
+        }
+    }
+
     function drawSprite(sprite, x, y, width, height) {
         elements.fieldContext.drawImage(
             game.spriteSheet,
@@ -535,9 +591,10 @@
 
         const hasHitAnimation = (game.playerHitTime && now - game.playerHitTime < HIT_FLASH_MS)
             || (game.bossHitTime && now - game.bossHitTime < HIT_FLASH_MS);
-        if (Object.values(game.characterAnimations).some(Boolean) || hasHitAnimation) {
+        if (Object.values(game.characterAnimations).some(Boolean) || hasHitAnimation || game.bossDefeatAnim) {
             game.animationFrame = requestAnimationFrame(drawField);
         }
+        advanceBossDefeatAnim(now);
     }
 
     function getTerrainCanvas(width, height) {
@@ -853,30 +910,47 @@
                 drawFlashOverlay(context, sprite, tight, left, top, xScale, yScale, game.playerHitDir ?? 'd', true);
             }
         } else {
-            const bossType = character.type ?? 'b';
-            const spriteSet = bossType === 'c' ? SPRITES.chili : bossType === 'm' ? SPRITES.mini : SPRITES.boss;
-            const layoutSet = bossType === 'c' ? CHILI_SPRITE_LAYOUT : bossType === 'm' ? MINI_SPRITE_LAYOUT : BOSS_SPRITE_LAYOUT;
-            const boundsKey = bossType === 'c' ? 'chiliSpriteBounds' : bossType === 'm' ? 'miniSpriteBounds' : 'bossSpriteBounds';
-            const layout = layoutSet[character.direction];
-            const sprite = spriteSet[character.direction];
-            const scale = game.cellWidth / TILE_SIZE;
-            const bossLeft = left + (TILE_SIZE / 2 - layout.bodyCenterX) * scale;
-            const bossTop = top + (11 - layout.bodyTop) * scale;
-            const bossWidth = layout.width * scale;
-            const bossHeight = sprite.height * scale;
-            drawSprite(sprite, bossLeft, bossTop, bossWidth, bossHeight);
-            const tight = game[boundsKey]?.[character.direction];
-            for (const key of ['bossFireFlash']) {
-                const flash = game[key];
-                if (!flash) continue;
-                if (pNow < flash.until) {
-                    drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, flash.direction, false);
-                } else {
-                    game[key] = null;
+            const defeatAnim = game.bossDefeatAnim;
+            if (defeatAnim?.phase === 'circle1' || defeatAnim?.phase === 'circle2' || defeatAnim?.phase === 'circle3' || defeatAnim?.phase === 'pause') {
+                if (defeatAnim.phase === 'pause') { context.restore(); return; }
+                const circleSprite = defeatAnim.phase === 'circle2' ? SPRITES.defeatCircle2 : SPRITES.defeatCircle1;
+                const scale = game.cellWidth / TILE_SIZE;
+                const circleLeft = Math.round(defeatAnim.bossX * game.cellWidth + (game.cellWidth - circleSprite.width * scale) / 2);
+                const circleTop = Math.round((defeatAnim.bossY - CELL_TOP_OFFSET) * game.cellHeight + (game.cellHeight - circleSprite.height * scale) / 2);
+                context.imageSmoothingEnabled = false;
+                drawSprite(circleSprite, circleLeft, circleTop, circleSprite.width * scale, circleSprite.height * scale);
+            } else {
+                const bossType = character.type ?? 'b';
+                const spriteSet = bossType === 'c' ? SPRITES.chili : bossType === 'm' ? SPRITES.mini : SPRITES.boss;
+                const layoutSet = bossType === 'c' ? CHILI_SPRITE_LAYOUT : bossType === 'm' ? MINI_SPRITE_LAYOUT : BOSS_SPRITE_LAYOUT;
+                const boundsKey = bossType === 'c' ? 'chiliSpriteBounds' : bossType === 'm' ? 'miniSpriteBounds' : 'bossSpriteBounds';
+                const layout = layoutSet[character.direction];
+                const sprite = spriteSet[character.direction];
+                const scale = game.cellWidth / TILE_SIZE;
+                let bossLeft = left + (TILE_SIZE / 2 - layout.bodyCenterX) * scale;
+                let bossTop = top + (11 - layout.bodyTop) * scale;
+                if (defeatAnim?.phase === 'shake') {
+                    bossLeft += Math.round((Math.random() * 2 - 1) * BOSS_DEFEAT_SHAKE_PX);
+                    bossTop += Math.round((Math.random() * 2 - 1) * BOSS_DEFEAT_SHAKE_PX);
                 }
-            }
-            if (game.bossHitTime && pNow - game.bossHitTime < HIT_FLASH_MS) {
-                drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, game.bossHitDir ?? 'd', false);
+                const bossWidth = layout.width * scale;
+                const bossHeight = sprite.height * scale;
+                drawSprite(sprite, bossLeft, bossTop, bossWidth, bossHeight);
+                if (!defeatAnim) {
+                    const tight = game[boundsKey]?.[character.direction];
+                    for (const key of ['bossFireFlash']) {
+                        const flash = game[key];
+                        if (!flash) continue;
+                        if (pNow < flash.until) {
+                            drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, flash.direction, false);
+                        } else {
+                            game[key] = null;
+                        }
+                    }
+                    if (game.bossHitTime && pNow - game.bossHitTime < HIT_FLASH_MS) {
+                        drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, game.bossHitDir ?? 'd', false);
+                    }
+                }
             }
         }
         context.restore();
@@ -1312,10 +1386,18 @@
             if (game.bossHp <= 0) {
                 const isLastLevel = game.currentLevelIndex + 1 >= (game.levelCount ?? 1);
                 setTimeout(() => {
-                    game.boss.x = -1;
-                    game.boss.y = -1;
+                    pauseGame();
+                    clearShots();
+                    playSfx('levelend');
+                    game.bossDefeatAnim = {
+                        phase: 'spin',
+                        startMs: performance.now(),
+                        bossX: game.boss.x,
+                        bossY: game.boss.y,
+                        isLastLevel,
+                    };
+                    game.boss.direction = BOSS_DEFEAT_SPIN_DIRS[0];
                     drawField();
-                    setTimeout(isLastLevel ? showVictory : showLevelComplete, HIT_FLASH_MS);
                 }, HIT_FLASH_MS);
             }
         }
@@ -1714,10 +1796,18 @@
         if (!audio.unlocked || !game.sfxEnabled) return;
         const buffer = audio.sfxBuffers[key];
         if (!buffer) return;
-        const source = getAudioContext().createBufferSource();
-        source.buffer = buffer;
-        source.connect(audio.sfxGain);
-        source.start();
+        const ctx = getAudioContext();
+        const play = () => {
+            const source = ctx.createBufferSource();
+            source.buffer = buffer;
+            source.connect(audio.sfxGain);
+            source.start();
+        };
+        if (ctx.state === 'suspended') {
+            void ctx.resume().then(play);
+        } else {
+            play();
+        }
     }
 
     function startMusicEl(url, loop) {
@@ -1919,7 +2009,6 @@
         pauseGame();
         clearShots();
         pauseMusic();
-        playSfx('levelend');
         game.introMusicTimer = setTimeout(() => playMusic(AUDIO_MUSIC_INTRO), 2000);
         elements.levelComplete.hidden = false;
     }
@@ -1936,7 +2025,6 @@
         pauseGame();
         clearShots();
         pauseMusic();
-        playSfx('levelend');
         game.introMusicTimer = setTimeout(() => playMusic(AUDIO_MUSIC_INTRO), 2000);
         elements.victory.hidden = false;
     }
@@ -1948,6 +2036,7 @@
         clearShots();
         game.playerFireFlash = null;
         game.bossFireFlash = null;
+        game.bossDefeatAnim = null;
         game.terrainCanvas = null;
 
         const level = await loadLevelByIndex(index);
