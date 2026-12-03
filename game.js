@@ -90,6 +90,7 @@
         floor: { x: 0, y: 100, width: 60, height: 60 },
         wallTop: { x: 60, y: 80, width: 60, height: 60 },
         wallFront: { x: 120, y: 140, width: 60, height: 20 },
+        wallFrontGrey: { x: 420, y: 220, width: 60, height: 20 },
         water: { x: 180, y: 100, width: 60, height: 60 },
         player: {
             d: { x: 0, y: 1, width: 60, height: 60 },
@@ -124,6 +125,14 @@
         },
         defeatCircle1: { x: 240, y: 240, width: 60, height: 60 },
         defeatCircle2: { x: 300, y: 240, width: 60, height: 60 },
+        borderCornerTL: { x: 400, y: 260, width: 20, height: 20 },
+        borderCornerTR: { x: 480, y: 260, width: 20, height: 20 },
+        borderCornerBL: { x: 400, y: 340, width: 20, height: 20 },
+        borderCornerBR: { x: 480, y: 340, width: 20, height: 20 },
+        borderSideTop:  { x: 420, y: 260, width: 60, height: 20 },
+        borderSideBot:  { x: 420, y: 340, width: 60, height: 20 },
+        borderSideL:    { x: 400, y: 280, width: 20, height: 60 },
+        borderSideR:    { x: 480, y: 280, width: 20, height: 60 },
     };
 
     // Bounds are measured from each source sprite; bodyCenterX excludes the minigun.
@@ -686,13 +695,33 @@
         const pitX = BORDER_BLACK_W;
         const pitY = BORDER_BLACK_W;
         const pitW = 2 * BORDER_GREY_W + gridW;
-        const bottomStripY = gridOriginY + gridH - WALL_FACE_H;
-        const sideStripH = bottomStripY + WALL_FACE_H - pitY;
-        context.fillStyle = '#888';
-        context.fillRect(pitX, pitY, pitW, BORDER_GREY_W + WALL_FACE_H);
-        context.fillRect(pitX, bottomStripY, pitW, WALL_FACE_H);
-        context.fillRect(pitX, pitY, BORDER_GREY_W, sideStripH);
-        context.fillRect(pitX + pitW - BORDER_GREY_W, pitY, BORDER_GREY_W, sideStripH);
+        const sideStripH = gridOriginY + gridH - pitY;
+        const cw = BORDER_GREY_W;
+        const botY = pitY + sideStripH - cw;
+        const innerW = pitW - 2 * cw;
+        function blit(sprite, dx, dy, dw, dh) {
+            context.drawImage(game.spriteSheet, sprite.x, sprite.y, sprite.width, sprite.height, dx, dy, dw, dh);
+        }
+        function drawBorderH(sprite, x, y, totalW) {
+            for (let drawn = 0; drawn < totalW; drawn += sprite.width) {
+                const w = Math.min(sprite.width, totalW - drawn);
+                context.drawImage(game.spriteSheet, sprite.x, sprite.y, w, sprite.height, x + drawn, y, w, sprite.height);
+            }
+        }
+        function drawBorderV(sprite, x, y, totalH) {
+            for (let drawn = 0; drawn < totalH; drawn += sprite.height) {
+                const h = Math.min(sprite.height, totalH - drawn);
+                context.drawImage(game.spriteSheet, sprite.x, sprite.y, sprite.width, h, x, y + drawn, cw, h);
+            }
+        }
+        drawBorderH(SPRITES.borderSideTop, pitX + cw, pitY, innerW);
+        drawBorderH(SPRITES.borderSideBot, pitX + cw, botY, innerW);
+        drawBorderV(SPRITES.borderSideL, pitX, pitY + cw, sideStripH - 2 * cw);
+        drawBorderV(SPRITES.borderSideR, pitX + pitW - cw, pitY + cw, sideStripH - 2 * cw);
+        blit(SPRITES.borderCornerTL, pitX, pitY, cw, cw);
+        blit(SPRITES.borderCornerTR, pitX + pitW - cw, pitY, cw, cw);
+        blit(SPRITES.borderCornerBL, pitX, botY, cw, cw);
+        blit(SPRITES.borderCornerBR, pitX + pitW - cw, botY, cw, cw);
 
         game.terrainCanvas = canvas;
         return canvas;
@@ -701,7 +730,7 @@
     function drawTopBoundary() {
         for (let x = 0; x < game.columns; x++) {
             drawSprite(
-                SPRITES.wallFront,
+                SPRITES.wallFrontGrey,
                 x * game.cellWidth,
                 -WALL_FACE_H,
                 game.cellWidth,
