@@ -48,13 +48,18 @@
     const BOSS_DEFEAT_SPIN_DIRS = ['l', 'u', 'r', 'd'];
 
     const AUDIO_MUSIC_INTRO = 'assets/sounds/intro.ogg';
-    const AUDIO_MUSIC_MAIN = 'assets/sounds/main.ogg';
+    const AUDIO_MUSIC_LEVELS = [
+        'assets/sounds/level01.ogg',
+        'assets/sounds/level02.ogg',
+        'assets/sounds/level03.ogg',
+    ];
     const AUDIO_SFX_FILES = {
         move: 'assets/sounds/sfx_move.ogg',
         shoot: 'assets/sounds/sfx_shoot.ogg',
         minigun: 'assets/sounds/sfx_minigun.ogg',
         damage: 'assets/sounds/sfx_damage.ogg',
         levelend: 'assets/sounds/sfx_levelend.ogg',
+        victory: 'assets/sounds/sfx_victory.ogg',
     };
     const DEFAULT_MUSIC_VOLUME = 0.25;
     const DEFAULT_SFX_VOLUME = 0.25;
@@ -1427,7 +1432,7 @@
                 setTimeout(() => {
                     pauseGame();
                     clearShots();
-                    playSfx('levelend');
+                    playSfx(isLastLevel ? 'victory' : 'levelend');
                     game.bossDefeatAnim = {
                         phase: 'spin',
                         startMs: performance.now(),
@@ -1794,6 +1799,7 @@
         musicEl: null,
         musicSource: null,
         sfxBuffers: {},
+        musicBuffers: {},
         unlocked: false,
         currentUrl: null,
     };
@@ -1816,8 +1822,9 @@
         audio.unlocked = true;
         const ctx = getAudioContext();
         void (ctx.state === 'suspended' ? ctx.resume() : Promise.resolve()).then(() => {
-            startMusicEl(audio.currentUrl ?? AUDIO_MUSIC_INTRO, true);
+            preloadMusic();
             preloadSfx();
+            startMusicEl(audio.currentUrl ?? AUDIO_MUSIC_INTRO, true);
         });
     }
 
@@ -1828,6 +1835,19 @@
                 .then((buf) => getAudioContext().decodeAudioData(buf))
                 .then((decoded) => { audio.sfxBuffers[key] = decoded; })
                 .catch(() => {});
+        }
+    }
+
+    function preloadMusic() {
+        for (const url of [AUDIO_MUSIC_INTRO, ...AUDIO_MUSIC_LEVELS]) {
+            if (audio.musicBuffers[url]) continue;
+            const el = new Audio(url);
+            el.preload = 'auto';
+            el.loop = true;
+            el.crossOrigin = 'anonymous';
+            const source = getAudioContext().createMediaElementSource(el);
+            source.connect(audio.musicGain);
+            audio.musicBuffers[url] = { el, source };
         }
     }
 
@@ -1852,16 +1872,24 @@
     function startMusicEl(url, loop) {
         if (audio.musicEl) {
             audio.musicEl.pause();
-            if (audio.musicSource) { audio.musicSource.disconnect(); audio.musicSource = null; }
             audio.musicEl = null;
+            audio.musicSource = null;
         }
         if (!game.musicEnabled) return;
-        const el = new Audio(url);
+        const preloaded = audio.musicBuffers[url];
+        let el, source;
+        if (preloaded) {
+            el = preloaded.el;
+            source = preloaded.source;
+            el.currentTime = 0;
+        } else {
+            el = new Audio(url);
+            el.crossOrigin = 'anonymous';
+            source = getAudioContext().createMediaElementSource(el);
+            source.connect(audio.musicGain);
+        }
         el.loop = loop ?? true;
-        el.crossOrigin = 'anonymous';
         audio.musicEl = el;
-        const source = getAudioContext().createMediaElementSource(el);
-        source.connect(audio.musicGain);
         audio.musicSource = source;
         void el.play().catch(() => {});
     }
@@ -1869,6 +1897,7 @@
     function playMusic(url, loop) {
         audio.currentUrl = url;
         if (!audio.unlocked) return;
+        if (audio.musicEl && !audio.musicEl.paused && audio.musicEl.src.endsWith(url)) return;
         startMusicEl(url, loop ?? true);
     }
 
@@ -2120,7 +2149,7 @@
         const loadPromise = loadLevelAtIndex(index);
         showLevelIntro(index + 1, () => {
             void loadPromise.then(() => {
-                playMusic(AUDIO_MUSIC_MAIN);
+                playMusic(AUDIO_MUSIC_LEVELS[index] ?? AUDIO_MUSIC_LEVELS[AUDIO_MUSIC_LEVELS.length - 1]);
                 resumeGame();
             }).catch((error) => {
                 console.error('Failed to load level', index, error);
