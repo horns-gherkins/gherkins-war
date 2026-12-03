@@ -225,7 +225,6 @@
         terrainCanvas: null,
         cellWidth: 0,
         cellHeight: 0,
-        canvasTopPadding: 0,
         animationFrame: null,
         characterAnimations: { player: null, boss: null },
         tiltSide: null,
@@ -281,6 +280,20 @@
     }
 
     // Board sizing and preloaded level parsing.
+    function pitPixelRatio() {
+        return Math.min(window.devicePixelRatio || 1, 2);
+    }
+
+    function pitLayout(cols, rows) {
+        const nativeW = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + cols * TILE_SIZE;
+        const nativeH = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + 2 * WALL_FACE_H + rows * TILE_SIZE;
+        const gridOriginX = BORDER_BLACK_W + BORDER_GREY_W;
+        const gridOriginY = BORDER_BLACK_W + BORDER_GREY_W + WALL_FACE_H;
+        const gridW = cols * TILE_SIZE;
+        const gridH = rows * TILE_SIZE;
+        return { nativeW, nativeH, gridOriginX, gridOriginY, gridW, gridH };
+    }
+
     function chooseDimensions() {
         const isLandscape = window.matchMedia(ORIENTATION_QUERY).matches;
         game.columns = isLandscape ? 16 : 8;
@@ -289,22 +302,17 @@
         const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
         const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
 
-        const nativeW = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + game.columns * TILE_SIZE;
-        const nativeH = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + 2 * WALL_FACE_H + game.rows * TILE_SIZE;
+        const { nativeW, nativeH } = pitLayout(game.columns, game.rows);
         const scale = Math.min(vw / nativeW, vh / nativeH);
         const scaledW = nativeW * scale;
         const scaledH = nativeH * scale;
         const offsetX = Math.round((vw - scaledW) / 2);
         const offsetY = Math.round((vh - scaledH) / 2);
 
-        game.canvasTopPadding = WALL_FACE_H;
-
         elements.fieldFrame.style.width = `${nativeW}px`;
         elements.fieldFrame.style.height = `${nativeH}px`;
         elements.fieldFrame.style.transformOrigin = 'top left';
         elements.fieldFrame.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
-        elements.field.style.height = `${nativeH}px`;
-        elements.field.style.top = '0';
         resizeCanvas();
     }
 
@@ -482,9 +490,8 @@
     }
 
     function resizeCanvas() {
-        const nativeW = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + game.columns * TILE_SIZE;
-        const nativeH = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + 2 * WALL_FACE_H + game.rows * TILE_SIZE;
-        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+        const { nativeW, nativeH } = pitLayout(game.columns, game.rows);
+        const pixelRatio = pitPixelRatio();
         const pixelWidth = Math.round(nativeW * pixelRatio);
         const pixelHeight = Math.round(nativeH * pixelRatio);
         if (elements.field.width !== pixelWidth || elements.field.height !== pixelHeight) {
@@ -572,14 +579,10 @@
         }
         advanceCharacterAnimations(now);
         const context = elements.fieldContext;
-        const nativeW = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + game.columns * TILE_SIZE;
-        const nativeH = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + 2 * WALL_FACE_H + game.rows * TILE_SIZE;
+        const { nativeW, nativeH, gridOriginX, gridOriginY } = pitLayout(game.columns, game.rows);
         context.clearRect(0, 0, nativeW, nativeH);
         const terrainCanvas = getTerrainCanvas();
         context.drawImage(terrainCanvas, 0, 0, nativeW, nativeH);
-
-        const gridOriginX = BORDER_BLACK_W + BORDER_GREY_W;
-        const gridOriginY = BORDER_BLACK_W + BORDER_GREY_W + WALL_FACE_H;
         context.save();
         context.translate(gridOriginX, gridOriginY);
 
@@ -608,12 +611,7 @@
     function getTerrainCanvas() {
         if (game.terrainCanvas) return game.terrainCanvas;
 
-        const nativeW = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + game.columns * TILE_SIZE;
-        const nativeH = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + 2 * WALL_FACE_H + game.rows * TILE_SIZE;
-        const gridOriginX = BORDER_BLACK_W + BORDER_GREY_W;
-        const gridOriginY = BORDER_BLACK_W + BORDER_GREY_W + WALL_FACE_H;
-        const gridW = game.columns * TILE_SIZE;
-        const gridH = game.rows * TILE_SIZE;
+        const { nativeW, nativeH, gridOriginX, gridOriginY, gridW, gridH } = pitLayout(game.columns, game.rows);
 
         const canvas = document.createElement('canvas');
         canvas.width = elements.field.width;
@@ -621,7 +619,7 @@
         const context = canvas.getContext('2d');
         if (!context) throw new Error('Unable to prepare the terrain canvas.');
 
-        const pixelRatio = canvas.width / nativeW;
+        const pixelRatio = pitPixelRatio();
         context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
 
         context.fillStyle = '#000';
@@ -680,11 +678,11 @@
 
         context.restore();
 
-        const pitX = Math.round(BORDER_BLACK_W);
-        const pitY = Math.round(BORDER_BLACK_W);
-        const pitW = Math.round(2 * BORDER_GREY_W + gridW);
-        const bottomStripY = Math.round(gridOriginY + gridH - WALL_FACE_H);
-        const sideStripH = Math.round(bottomStripY + WALL_FACE_H - pitY);
+        const pitX = BORDER_BLACK_W;
+        const pitY = BORDER_BLACK_W;
+        const pitW = 2 * BORDER_GREY_W + gridW;
+        const bottomStripY = gridOriginY + gridH - WALL_FACE_H;
+        const sideStripH = bottomStripY + WALL_FACE_H - pitY;
         context.fillStyle = '#888';
         context.fillRect(pitX, pitY, pitW, BORDER_GREY_W + WALL_FACE_H);
         context.fillRect(pitX, bottomStripY, pitW, WALL_FACE_H);
@@ -712,7 +710,8 @@
         const left = x * game.cellWidth;
         const top = (y - CELL_TOP_OFFSET) * game.cellHeight;
         const isBottomRow = y === game.rows - 1;
-        const greyStripTop = game.rows * game.cellHeight - WALL_FACE_H;
+        const { gridH } = pitLayout(game.columns, game.rows);
+        const greyStripTop = gridH - WALL_FACE_H;
         const wallHeight = isBottomRow ? Math.min(game.cellHeight, greyStripTop - top) : game.cellHeight;
         context.fillStyle = '#a5aaa5';
         context.fillRect(left, top, game.cellWidth, wallHeight);
@@ -729,7 +728,7 @@
             );
         }
 
-        const extendedWallH = wallHeight + WALL_FACE_H;
+        const extendedWallH = wallHeight + (isBottomRow ? 0 : WALL_FACE_H);
         for (const portal of game.portals) {
             if (portal.kind !== 'wall' || portal.wall.x !== x || portal.wall.y !== y) continue;
             if (portal.direction === 'l' || portal.direction === 'r') {
