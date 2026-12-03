@@ -33,6 +33,9 @@
     const FLASH_STRIPE_HEIGHT = 2;
     const PORTAL_ANIM_MS = 180;
     const CELL_TOP_OFFSET = 0.3;
+    const WALL_FACE_H = 20;
+    const BORDER_GREY_W = 20;
+    const BORDER_BLACK_W = 20;
     const BOSS_MOVE_ANIM_MS = 150;
     const BOSS_DEFEAT_SPIN_STEPS = 8;
     const BOSS_DEFEAT_SPIN_STEP_MS = 150;
@@ -285,21 +288,23 @@
 
         const vw = window.visualViewport ? window.visualViewport.width : window.innerWidth;
         const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
-        const tileSize = Math.max(1, Math.floor(Math.min(
-            (vw - 16) / game.columns,
-            (vh - 16) / game.rows,
-        ) - 2));
-        const fieldWidth = tileSize * game.columns;
-        const fieldHeight = tileSize * game.rows;
-        const topGap = Math.max(0, (vh - fieldHeight) / 2);
-        game.canvasTopPadding = tileSize * CELL_TOP_OFFSET;
 
-        elements.fieldFrame.style.width = `${fieldWidth}px`;
-        elements.fieldFrame.style.height = `${fieldHeight}px`;
-        elements.fieldFrame.style.marginTop = `${topGap}px`;
-        elements.field.style.height =
-            `${fieldHeight - 2 + game.canvasTopPadding}px`;
-        elements.field.style.top = `${-game.canvasTopPadding}px`;
+        const nativeW = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + game.columns * TILE_SIZE;
+        const nativeH = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + 2 * WALL_FACE_H + game.rows * TILE_SIZE;
+        const scale = Math.min(vw / nativeW, vh / nativeH);
+        const scaledW = nativeW * scale;
+        const scaledH = nativeH * scale;
+        const offsetX = Math.round((vw - scaledW) / 2);
+        const offsetY = Math.round((vh - scaledH) / 2);
+
+        game.canvasTopPadding = WALL_FACE_H;
+
+        elements.fieldFrame.style.width = `${nativeW}px`;
+        elements.fieldFrame.style.height = `${nativeH}px`;
+        elements.fieldFrame.style.transformOrigin = 'top left';
+        elements.fieldFrame.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
+        elements.field.style.height = `${nativeH}px`;
+        elements.field.style.top = '0';
         resizeCanvas();
     }
 
@@ -477,19 +482,19 @@
     }
 
     function resizeCanvas() {
-        const width = elements.field.clientWidth;
-        const height = elements.field.clientHeight;
+        const nativeW = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + game.columns * TILE_SIZE;
+        const nativeH = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + 2 * WALL_FACE_H + game.rows * TILE_SIZE;
         const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-        const pixelWidth = Math.round(width * pixelRatio);
-        const pixelHeight = Math.round(height * pixelRatio);
+        const pixelWidth = Math.round(nativeW * pixelRatio);
+        const pixelHeight = Math.round(nativeH * pixelRatio);
         if (elements.field.width !== pixelWidth || elements.field.height !== pixelHeight) {
             elements.field.width = pixelWidth;
             elements.field.height = pixelHeight;
         }
         elements.fieldContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
         game.terrainCanvas = null;
-        game.cellWidth = width / game.columns;
-        game.cellHeight = (height - game.canvasTopPadding) / game.rows;
+        game.cellWidth = TILE_SIZE;
+        game.cellHeight = TILE_SIZE;
     }
 
     function updateEntities() {
@@ -567,13 +572,16 @@
         }
         advanceCharacterAnimations(now);
         const context = elements.fieldContext;
-        const width = elements.field.clientWidth;
-        const height = elements.field.clientHeight;
-        context.clearRect(0, 0, width, height);
-        const terrainCanvas = getTerrainCanvas(width, height);
+        const nativeW = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + game.columns * TILE_SIZE;
+        const nativeH = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + 2 * WALL_FACE_H + game.rows * TILE_SIZE;
+        context.clearRect(0, 0, nativeW, nativeH);
+        const terrainCanvas = getTerrainCanvas();
+        context.drawImage(terrainCanvas, 0, 0, nativeW, nativeH);
+
+        const gridOriginX = BORDER_BLACK_W + BORDER_GREY_W;
+        const gridOriginY = BORDER_BLACK_W + BORDER_GREY_W + WALL_FACE_H;
         context.save();
-        context.translate(0, game.canvasTopPadding);
-        context.drawImage(terrainCanvas, 0, 0, width, height);
+        context.translate(gridOriginX, gridOriginY);
 
         drawTopBoundary();
         for (const shot of game.shots) drawShotItem(shot);
@@ -597,8 +605,15 @@
         advanceBossDefeatAnim(now);
     }
 
-    function getTerrainCanvas(width, height) {
+    function getTerrainCanvas() {
         if (game.terrainCanvas) return game.terrainCanvas;
+
+        const nativeW = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + game.columns * TILE_SIZE;
+        const nativeH = 2 * BORDER_BLACK_W + 2 * BORDER_GREY_W + 2 * WALL_FACE_H + game.rows * TILE_SIZE;
+        const gridOriginX = BORDER_BLACK_W + BORDER_GREY_W;
+        const gridOriginY = BORDER_BLACK_W + BORDER_GREY_W + WALL_FACE_H;
+        const gridW = game.columns * TILE_SIZE;
+        const gridH = game.rows * TILE_SIZE;
 
         const canvas = document.createElement('canvas');
         canvas.width = elements.field.width;
@@ -606,10 +621,17 @@
         const context = canvas.getContext('2d');
         if (!context) throw new Error('Unable to prepare the terrain canvas.');
 
-        const pixelRatio = canvas.width / width;
+        const pixelRatio = canvas.width / nativeW;
         context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+
+        context.fillStyle = '#000';
+        context.fillRect(0, 0, nativeW, nativeH);
+
         context.fillStyle = '#27d532';
-        context.fillRect(0, 0, width, game.cellHeight * game.rows);
+        context.fillRect(gridOriginX, gridOriginY, gridW, gridH);
+
+        context.save();
+        context.translate(gridOriginX, gridOriginY);
 
         for (let y = 0; y < game.rows; y++) {
             for (let x = 0; x < game.columns; x++) {
@@ -656,6 +678,19 @@
             }
         }
 
+        context.restore();
+
+        const pitX = Math.round(BORDER_BLACK_W);
+        const pitY = Math.round(BORDER_BLACK_W);
+        const pitW = Math.round(2 * BORDER_GREY_W + gridW);
+        const bottomStripY = Math.round(gridOriginY + gridH - WALL_FACE_H);
+        const sideStripH = Math.round(bottomStripY + WALL_FACE_H - pitY);
+        context.fillStyle = '#888';
+        context.fillRect(pitX, pitY, pitW, BORDER_GREY_W + WALL_FACE_H);
+        context.fillRect(pitX, bottomStripY, pitW, WALL_FACE_H);
+        context.fillRect(pitX, pitY, BORDER_GREY_W, sideStripH);
+        context.fillRect(pitX + pitW - BORDER_GREY_W, pitY, BORDER_GREY_W, sideStripH);
+
         game.terrainCanvas = canvas;
         return canvas;
     }
@@ -665,9 +700,9 @@
             drawSprite(
                 SPRITES.wallFront,
                 x * game.cellWidth,
-                -game.canvasTopPadding,
+                -WALL_FACE_H,
                 game.cellWidth,
-                game.canvasTopPadding,
+                WALL_FACE_H,
             );
         }
     }
@@ -676,20 +711,25 @@
         const context = elements.fieldContext;
         const left = x * game.cellWidth;
         const top = (y - CELL_TOP_OFFSET) * game.cellHeight;
-        const wallHeight = game.cellHeight * 100 / TILE_SIZE;
+        const isBottomRow = y === game.rows - 1;
+        const greyStripTop = game.rows * game.cellHeight - WALL_FACE_H;
+        const wallHeight = isBottomRow ? Math.min(game.cellHeight, greyStripTop - top) : game.cellHeight;
         context.fillStyle = '#a5aaa5';
-        context.fillRect(left, top, game.cellWidth, game.cellHeight);
-        context.fillStyle = '#555b55';
-        context.fillRect(left, top + game.cellHeight, game.cellWidth, wallHeight * 0.2);
-        drawSprite(SPRITES.wallTop, left, top, game.cellWidth, game.cellHeight);
-        drawSprite(
-            SPRITES.wallFront,
-            left,
-            top + game.cellHeight,
-            game.cellWidth,
-            wallHeight * 0.2,
-        );
+        context.fillRect(left, top, game.cellWidth, wallHeight);
+        drawSprite(SPRITES.wallTop, left, top, game.cellWidth, wallHeight);
+        if (!isBottomRow) {
+            context.fillStyle = '#555b55';
+            context.fillRect(left, top + wallHeight, game.cellWidth, WALL_FACE_H);
+            drawSprite(
+                SPRITES.wallFront,
+                left,
+                top + wallHeight,
+                game.cellWidth,
+                WALL_FACE_H,
+            );
+        }
 
+        const extendedWallH = wallHeight + WALL_FACE_H;
         for (const portal of game.portals) {
             if (portal.kind !== 'wall' || portal.wall.x !== x || portal.wall.y !== y) continue;
             if (portal.direction === 'l' || portal.direction === 'r') {
@@ -699,16 +739,16 @@
                     left + (isLeft ? -game.cellWidth / 3 : game.cellWidth),
                     top,
                     game.cellWidth / 3,
-                    wallHeight * 0.8,
+                    extendedWallH,
                 );
             } else {
                 const isUp = portal.direction === 'u';
                 drawSprite(
                     SPRITES.portal[isUp ? 'up' : 'down'],
                     left,
-                    top + wallHeight * (isUp ? -0.4 : 0.6),
+                    top + (isUp ? -WALL_FACE_H * 2 : wallHeight),
                     game.cellWidth,
-                    wallHeight * 0.6,
+                    wallHeight,
                 );
             }
         }
@@ -716,7 +756,7 @@
         const hasOpenLeft = x === 0 || !game.walls[y][x - 1];
         const hasOpenRight = x === game.columns - 1 || !game.walls[y][x + 1];
         if (game.tiltEdgeWidth <= 0) return;
-        const wallEdgeHeight = wallHeight * 0.8;
+        const wallEdgeHeight = extendedWallH;
         const portalSide = game.portals.some((portal) =>
             portal.kind === 'wall'
             && portal.wall.x === x
