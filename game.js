@@ -217,6 +217,7 @@
         playerHp: PLAYER_HP,
         playerHitTime: null,
         playerHitDir: null,
+        playerDefeatAnim: null,
         currentLevelIndex: 0,
         playerFireFlash: null,
         playerSpriteBounds: null,
@@ -506,6 +507,7 @@
         }
         game.playerHitTime = null;
         game.playerHitDir = null;
+        game.playerDefeatAnim = null;
         for (const boss of game.bosses) {
             boss.hitTime = null;
             boss.hitDir = null;
@@ -536,6 +538,46 @@
             button.setAttribute('aria-pressed', String(isSelected));
         }
         drawField();
+    }
+
+    function advancePlayerDefeatAnim(now) {
+        const anim = game.playerDefeatAnim;
+        if (!anim) return;
+        const elapsed = now - anim.startMs;
+        if (anim.phase === 'spin') {
+            const step = Math.floor(elapsed / BOSS_DEFEAT_SPIN_STEP_MS);
+            if (step < BOSS_DEFEAT_SPIN_STEPS) {
+                game.player.direction = BOSS_DEFEAT_SPIN_DIRS[step % BOSS_DEFEAT_SPIN_DIRS.length];
+            } else {
+                anim.phase = 'shake';
+                anim.startMs = now;
+            }
+        } else if (anim.phase === 'shake') {
+            if (elapsed >= BOSS_DEFEAT_SHAKE_MS) {
+                anim.phase = 'circle1';
+                anim.startMs = now;
+            }
+        } else if (anim.phase === 'circle1') {
+            if (elapsed >= BOSS_DEFEAT_CIRCLE1_MS) {
+                anim.phase = 'circle2';
+                anim.startMs = now;
+            }
+        } else if (anim.phase === 'circle2') {
+            if (elapsed >= BOSS_DEFEAT_CIRCLE2_MS) {
+                anim.phase = 'circle3';
+                anim.startMs = now;
+            }
+        } else if (anim.phase === 'circle3') {
+            if (elapsed >= BOSS_DEFEAT_CIRCLE3_MS) {
+                anim.phase = 'pause';
+                anim.startMs = now;
+            }
+        } else if (anim.phase === 'pause') {
+            if (elapsed >= BOSS_DEFEAT_PAUSE_MS) {
+                game.playerDefeatAnim = null;
+                showGameOver();
+            }
+        }
     }
 
     function advanceBossDefeatAnim(boss, now) {
@@ -639,11 +681,12 @@
 
         const hasHitAnimation = (game.playerHitTime && now - game.playerHitTime < HIT_FLASH_MS)
             || game.bosses.some((b) => b.hitTime && now - b.hitTime < HIT_FLASH_MS);
-        const hasDefeatAnim = game.bosses.some((b) => b.defeatAnim);
+        const hasDefeatAnim = game.bosses.some((b) => b.defeatAnim) || !!game.playerDefeatAnim;
         if (Object.values(game.characterAnimations).some(Boolean) || hasHitAnimation || hasDefeatAnim) {
             game.animationFrame = requestAnimationFrame(drawField);
         }
         for (const boss of game.bosses) advanceBossDefeatAnim(boss, now);
+        advancePlayerDefeatAnim(now);
     }
 
     function getTerrainCanvas() {
@@ -754,7 +797,7 @@
     function drawBottomBoundary() {
         const gridH = game.rows * game.cellHeight;
         for (let x = 0; x < game.columns; x++) {
-            drawSprite(SPRITES.wallFrontGrey, x * game.cellWidth, gridH - WALL_FACE_H, game.cellWidth, WALL_FACE_H);
+            drawSprite(SPRITES.borderSideBot, x * game.cellWidth, gridH - WALL_FACE_H, game.cellWidth, WALL_FACE_H);
         }
     }
 
@@ -1077,6 +1120,7 @@
     function drawCharacter(type, now, visual = getCharacterVisual(type, now)) {
         const context = elements.fieldContext;
         const character = game[type];
+        const defeatAnim = game.playerDefeatAnim;
         const tremble = getHitTrembleOffset(game.playerHitTime, game.playerHitDir, now);
         const left = (visual.x + tremble.dx) * game.cellWidth + visual.offsetX * game.cellWidth;
         const top = (visual.y + tremble.dy - CELL_TOP_OFFSET) * game.cellHeight + visual.offsetY * game.cellHeight;
@@ -1084,20 +1128,38 @@
         context.globalAlpha = visual.opacity;
         context.imageSmoothingEnabled = true;
         const pNow = performance.now();
-        const sprite = SPRITES.player[character.direction];
-        drawSprite(sprite, left, top, game.cellWidth, game.cellHeight);
-        const tight = game.playerSpriteBounds[character.direction];
-        const xScale = game.cellWidth / TILE_SIZE;
-        const yScale = game.cellHeight / TILE_SIZE;
-        if (game.playerFireFlash) {
-            if (pNow < game.playerFireFlash.until) {
-                drawFlashOverlay(context, sprite, tight, left, top, xScale, yScale, game.playerFireFlash.direction, true);
-            } else {
-                game.playerFireFlash = null;
+        if (defeatAnim?.phase === 'circle1' || defeatAnim?.phase === 'circle2' || defeatAnim?.phase === 'circle3' || defeatAnim?.phase === 'pause') {
+            if (defeatAnim.phase === 'pause') { context.restore(); return; }
+            const circleSprite = defeatAnim.phase === 'circle2' ? SPRITES.defeatCircle2 : SPRITES.defeatCircle1;
+            const scale = game.cellWidth / TILE_SIZE;
+            const circleLeft = Math.round(defeatAnim.playerX * game.cellWidth + (game.cellWidth - circleSprite.width * scale) / 2);
+            const circleTop = Math.round((defeatAnim.playerY - CELL_TOP_OFFSET) * game.cellHeight + (game.cellHeight - circleSprite.height * scale) / 2);
+            context.imageSmoothingEnabled = false;
+            drawSprite(circleSprite, circleLeft, circleTop, circleSprite.width * scale, circleSprite.height * scale);
+        } else {
+            const sprite = SPRITES.player[character.direction];
+            let playerLeft = left;
+            let playerTop = top;
+            if (defeatAnim?.phase === 'shake') {
+                playerLeft += Math.round((Math.random() * 2 - 1) * BOSS_DEFEAT_SHAKE_PX);
+                playerTop += Math.round((Math.random() * 2 - 1) * BOSS_DEFEAT_SHAKE_PX);
             }
-        }
-        if (game.playerHitTime && pNow - game.playerHitTime < HIT_FLASH_MS) {
-            drawFlashOverlay(context, sprite, tight, left, top, xScale, yScale, game.playerHitDir ?? 'd', true);
+            drawSprite(sprite, playerLeft, playerTop, game.cellWidth, game.cellHeight);
+            if (!defeatAnim) {
+                const tight = game.playerSpriteBounds[character.direction];
+                const xScale = game.cellWidth / TILE_SIZE;
+                const yScale = game.cellHeight / TILE_SIZE;
+                if (game.playerFireFlash) {
+                    if (pNow < game.playerFireFlash.until) {
+                        drawFlashOverlay(context, sprite, tight, playerLeft, playerTop, xScale, yScale, game.playerFireFlash.direction, true);
+                    } else {
+                        game.playerFireFlash = null;
+                    }
+                }
+                if (game.playerHitTime && pNow - game.playerHitTime < HIT_FLASH_MS) {
+                    drawFlashOverlay(context, sprite, tight, playerLeft, playerTop, xScale, yScale, game.playerHitDir ?? 'd', true);
+                }
+            }
         }
         context.restore();
     }
@@ -1536,7 +1598,20 @@
             game.playerHitDir = hitDir;
             drawField();
             if (game.playerHp <= 0) {
-                setTimeout(showGameOver, HIT_FLASH_MS);
+                setTimeout(() => {
+                    pauseGame();
+                    clearShots();
+                    pauseMusic();
+                    playMusic(AUDIO_MUSIC_INTRO);
+                    game.playerDefeatAnim = {
+                        phase: 'spin',
+                        startMs: performance.now(),
+                        playerX: game.player.x,
+                        playerY: game.player.y,
+                    };
+                    game.player.direction = BOSS_DEFEAT_SPIN_DIRS[0];
+                    drawField();
+                }, HIT_FLASH_MS);
             }
         } else {
             const boss = game.bosses[bossIndex];
@@ -2213,10 +2288,6 @@
     }
 
     function showGameOver() {
-        pauseGame();
-        clearShots();
-        pauseMusic();
-        playMusic(AUDIO_MUSIC_INTRO);
         elements.gameOver.hidden = false;
     }
 
