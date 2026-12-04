@@ -91,6 +91,8 @@
         wallTop: { x: 60, y: 80, width: 60, height: 60 },
         wallFront: { x: 120, y: 140, width: 60, height: 20 },
         wallFrontGrey: { x: 420, y: 220, width: 60, height: 20 },
+        concWallTop: { x: 360, y: 160, width: 60, height: 60 },
+        concWallFront: { x: 420, y: 220, width: 60, height: 20 },
         water: { x: 180, y: 100, width: 60, height: 60 },
         player: {
             d: { x: 0, y: 1, width: 60, height: 60 },
@@ -197,6 +199,7 @@
         columns: 8,
         rows: 16,
         walls: [],
+        concreteTiles: new Set(),
         voidTiles: new Set(),
         waterTiles: new Set(),
         waterRotations: new Map(),
@@ -365,6 +368,7 @@
         }
 
         const walls = [];
+        const concreteTiles = new Set();
         const voidTiles = new Set();
         const waterTiles = new Set();
         const waterRotations = new Map();
@@ -382,6 +386,16 @@
             '<w\\': ['u', 'l'],
             '<w/': ['l', 'd'],
             '\\w>': ['d', 'r'],
+            'o>': ['r'],
+            '<o': ['l'],
+            '<o>': ['l', 'r'],
+            '/o\\': ['u'],
+            '\\o/': ['d'],
+            '/o/': ['u', 'd'],
+            '/o>': ['u', 'r'],
+            '<o\\': ['u', 'l'],
+            '<o/': ['l', 'd'],
+            '\\o>': ['d', 'r'],
         };
 
         for (let y = 0; y < rows.length; y++) {
@@ -389,12 +403,14 @@
             for (let x = 0; x < columns; x++) {
                 const token = rows[y][x];
                 const directionList = portalDirections[token];
-                if (!['_', 'p', 'b', 'c', 'm', 'w', 't', 's'].includes(token) && !directionList) {
+                if (!['_', 'p', 'b', 'c', 'm', 'w', 'o', 't', 's'].includes(token) && !directionList) {
                     throw new Error(`${path} has unknown tile "${token}" at row ${y + 1}, column ${x + 1}.`);
                 }
 
-                const isWall = token === 'w' || Boolean(directionList);
+                const isWall = token === 'w' || token === 'o' || Boolean(directionList);
+                const isConcrete = token === 'o' || (Boolean(directionList) && token.includes('o'));
                 wallRow.push(isWall);
+                if (isConcrete) concreteTiles.add(tileKey(x, y));
                 if (token === '_') {
                     voidTiles.add(tileKey(x, y));
                 } else if (token === 'p') {
@@ -447,6 +463,7 @@
             columns,
             rows: rows.length,
             walls,
+            concreteTiles,
             voidTiles,
             waterTiles,
             waterRotations,
@@ -741,6 +758,7 @@
 
     function drawWall(x, y) {
         const context = elements.fieldContext;
+        const isConcrete = game.concreteTiles.has(tileKey(x, y));
         const left = x * game.cellWidth;
         const top = (y - CELL_TOP_OFFSET) * game.cellHeight;
         const isBottomRow = y === game.rows - 1;
@@ -749,12 +767,12 @@
         const wallHeight = isBottomRow ? Math.min(game.cellHeight, greyStripTop - top) : game.cellHeight;
         context.fillStyle = '#a5aaa5';
         context.fillRect(left, top, game.cellWidth, wallHeight);
-        drawSprite(SPRITES.wallTop, left, top, game.cellWidth, wallHeight);
+        drawSprite(isConcrete ? SPRITES.concWallTop : SPRITES.wallTop, left, top, game.cellWidth, wallHeight);
         if (!isBottomRow) {
             context.fillStyle = '#555b55';
             context.fillRect(left, top + wallHeight, game.cellWidth, WALL_FACE_H);
             drawSprite(
-                SPRITES.wallFront,
+                isConcrete ? SPRITES.concWallFront : SPRITES.wallFront,
                 left,
                 top + wallHeight,
                 game.cellWidth,
@@ -1665,6 +1683,7 @@
         }
 
         game.walls = rotatedWalls;
+        game.concreteTiles = rotateKeySet(game.concreteTiles, rotatePosition);
         game.voidTiles = rotateKeySet(game.voidTiles, rotatePosition);
         game.player = {
             ...rotatePosition(game.player),
@@ -2142,6 +2161,7 @@
         game.columns = level.columns;
         game.rows = level.rows;
         game.walls = level.walls;
+        game.concreteTiles = level.concreteTiles;
         game.voidTiles = level.voidTiles;
         game.waterTiles = level.waterTiles;
         game.waterRotations = level.waterRotations;
