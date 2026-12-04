@@ -34,6 +34,7 @@
     const PORTAL_ANIM_MS = 180;
     const CELL_TOP_OFFSET = 0.3;
     const WALL_FACE_H = 20;
+    const WALL_TOP_NUDGE = 2;
     const BORDER_GREY_W = 20;
     const BORDER_BLACK_W = 20;
     const BOSS_MOVE_ANIM_MS = 150;
@@ -205,28 +206,19 @@
         waterRotations: new Map(),
         portals: [],
         player: { x: 0, y: 0, direction: 'u' },
-        boss: { x: 0, y: 0, direction: 'd', type: 'b' },
+        bosses: [{ x: 0, y: 0, direction: 'd', type: 'b', hp: BOSS_HP.b, hitTime: null, hitDir: null, isTeleporting: false, portalLock: null, fireFlash: null, burstActive: false, burstCount: 0, burstTimer: null, timer: null, defeatAnim: null }],
         isJoystickHeld: false,
         lockedDirection: null,
         isPlayerTeleporting: false,
-        isBossTeleporting: false,
         playerPortalLock: null,
-        bossPortalLock: null,
         joystickDirection: null,
         paused: true,
         shots: [],
         playerHp: PLAYER_HP,
-        bossHp: BOSS_HP.b,
         playerHitTime: null,
         playerHitDir: null,
-        bossHitTime: null,
-        bossHitDir: null,
-        bossBurstActive: false,
-        bossBurstCount: 0,
-        bossBurstTimer: null,
         currentLevelIndex: 0,
         playerFireFlash: null,
-        bossFireFlash: null,
         playerSpriteBounds: null,
         bossSpriteBounds: null,
         chiliSpriteBounds: null,
@@ -236,18 +228,16 @@
         moveTimer: null,
         keyboardMoveTimer: null,
         keyboardDirection: null,
-        bossTimer: null,
         resizeTimer: null,
         spriteSheet: null,
         terrainCanvas: null,
         cellWidth: 0,
         cellHeight: 0,
         animationFrame: null,
-        characterAnimations: { player: null, boss: null },
+        characterAnimations: { player: null },
         tiltSide: null,
         tiltEdgeWidth: 0,
         tiltStatus: null,
-        bossDefeatAnim: null,
         introMusicTimer: null,
         musicVolume: DEFAULT_MUSIC_VOLUME,
         sfxVolume: DEFAULT_SFX_VOLUME,
@@ -374,7 +364,7 @@
         const waterRotations = new Map();
         const portals = [];
         let player = null;
-        let boss = null;
+        const bosses = [];
         const portalDirections = {
             'w>': ['r'],
             '<w': ['l'],
@@ -417,8 +407,7 @@
                     if (player) throw new Error(`${path} must contain exactly one [p] tile.`);
                     player = { x, y, direction: 'r' };
                 } else if (token === 'b' || token === 'c' || token === 'm') {
-                    if (boss) throw new Error(`${path} must contain exactly one boss tile ([b], [c], or [m]).`);
-                    boss = { x, y, direction: 'd', type: token };
+                    bosses.push({ x, y, direction: 'd', type: token });
                 } else if (token === 's') {
                     const key = tileKey(x, y);
                     waterTiles.add(key);
@@ -441,8 +430,8 @@
             walls.push(wallRow);
         }
 
-        if (!player || !boss) {
-            throw new Error(`${path} must contain exactly one [p] tile and one boss tile ([b], [c], or [m]).`);
+        if (!player || bosses.length === 0) {
+            throw new Error(`${path} must contain exactly one [p] tile and at least one boss tile ([b], [c], or [m]).`);
         }
         for (const portal of portals) {
             const { x, y } = portal.trigger;
@@ -469,7 +458,7 @@
             waterRotations,
             portals,
             player,
-            boss,
+            bosses,
         };
     }
 
@@ -511,11 +500,16 @@
     // Canvas rendering.
     function renderLevel() {
         clearShots();
-        game.characterAnimations = { player: null, boss: null };
+        game.characterAnimations = { player: null };
+        for (let i = 0; i < game.bosses.length; i++) {
+            game.characterAnimations[`boss_${i}`] = null;
+        }
         game.playerHitTime = null;
         game.playerHitDir = null;
-        game.bossHitTime = null;
-        game.bossHitDir = null;
+        for (const boss of game.bosses) {
+            boss.hitTime = null;
+            boss.hitDir = null;
+        }
         buildWallDepthLayers();
         updateEntities();
     }
@@ -544,14 +538,14 @@
         drawField();
     }
 
-    function advanceBossDefeatAnim(now) {
-        const anim = game.bossDefeatAnim;
+    function advanceBossDefeatAnim(boss, now) {
+        const anim = boss.defeatAnim;
         if (!anim) return;
         const elapsed = now - anim.startMs;
         if (anim.phase === 'spin') {
             const step = Math.floor(elapsed / BOSS_DEFEAT_SPIN_STEP_MS);
             if (step < BOSS_DEFEAT_SPIN_STEPS) {
-                game.boss.direction = BOSS_DEFEAT_SPIN_DIRS[step % BOSS_DEFEAT_SPIN_DIRS.length];
+                boss.direction = BOSS_DEFEAT_SPIN_DIRS[step % BOSS_DEFEAT_SPIN_DIRS.length];
             } else {
                 anim.phase = 'shake';
                 anim.startMs = now;
@@ -578,11 +572,15 @@
             }
         } else if (anim.phase === 'pause') {
             if (elapsed >= BOSS_DEFEAT_PAUSE_MS) {
-                game.bossDefeatAnim = null;
-                if (anim.isLastLevel) {
-                    showVictory();
-                } else {
-                    showLevelComplete();
+                boss.defeatAnim = null;
+                const anyAlive = game.bosses.some((b) => b.hp > 0);
+                const anyAnimating = game.bosses.some((b) => b.defeatAnim !== null);
+                if (!anyAlive && !anyAnimating) {
+                    if (anim.isLastLevel) {
+                        showVictory();
+                    } else {
+                        showLevelComplete();
+                    }
                 }
             }
         }
@@ -620,23 +618,32 @@
         drawTopBoundary();
         for (const shot of game.shots) drawShotItem(shot);
         const depthLayers = [...game.wallDepthLayers];
-        for (const type of ['boss', 'player']) {
-            const visual = getCharacterVisual(type, now);
+        for (let i = 0; i < game.bosses.length; i++) {
+            if (game.bosses[i].hp <= 0 && !game.bosses[i].defeatAnim) continue;
+            const bossIndex = i;
+            const visual = getBossVisual(bossIndex, now);
             depthLayers.push({
                 depth: visual.y * 4 + 2,
-                draw: () => drawCharacter(type, now, visual),
+                draw: () => drawBoss(bossIndex, now, visual),
             });
         }
+        const playerVisual = getCharacterVisual('player', now);
+        depthLayers.push({
+            depth: playerVisual.y * 4 + 2,
+            draw: () => drawCharacter('player', now, playerVisual),
+        });
         depthLayers.sort((first, second) => first.depth - second.depth);
         for (const layer of depthLayers) layer.draw();
+        drawBottomBoundary();
         context.restore();
 
         const hasHitAnimation = (game.playerHitTime && now - game.playerHitTime < HIT_FLASH_MS)
-            || (game.bossHitTime && now - game.bossHitTime < HIT_FLASH_MS);
-        if (Object.values(game.characterAnimations).some(Boolean) || hasHitAnimation || game.bossDefeatAnim) {
+            || game.bosses.some((b) => b.hitTime && now - b.hitTime < HIT_FLASH_MS);
+        const hasDefeatAnim = game.bosses.some((b) => b.defeatAnim);
+        if (Object.values(game.characterAnimations).some(Boolean) || hasHitAnimation || hasDefeatAnim) {
             game.animationFrame = requestAnimationFrame(drawField);
         }
-        advanceBossDefeatAnim(now);
+        for (const boss of game.bosses) advanceBossDefeatAnim(boss, now);
     }
 
     function getTerrainCanvas() {
@@ -744,6 +751,13 @@
         return canvas;
     }
 
+    function drawBottomBoundary() {
+        const gridH = game.rows * game.cellHeight;
+        for (let x = 0; x < game.columns; x++) {
+            drawSprite(SPRITES.wallFrontGrey, x * game.cellWidth, gridH - WALL_FACE_H, game.cellWidth, WALL_FACE_H);
+        }
+    }
+
     function drawTopBoundary() {
         for (let x = 0; x < game.columns; x++) {
             drawSprite(
@@ -760,7 +774,7 @@
         const context = elements.fieldContext;
         const isConcrete = game.concreteTiles.has(tileKey(x, y));
         const left = x * game.cellWidth;
-        const top = (y - CELL_TOP_OFFSET) * game.cellHeight;
+        const top = (y - CELL_TOP_OFFSET) * game.cellHeight - WALL_TOP_NUDGE;
         const isBottomRow = y === game.rows - 1;
         const { gridH } = pitLayout(game.columns, game.rows);
         const greyStripTop = gridH - WALL_FACE_H;
@@ -826,6 +840,46 @@
         }
     }
 
+    function getBossVisual(bossIndex, now) {
+        const key = `boss_${bossIndex}`;
+        const animation = game.characterAnimations[key];
+        const boss = game.bosses[bossIndex];
+        if (!animation) return { x: boss.x, y: boss.y, opacity: 1, offsetX: 0, offsetY: 0 };
+        if (animation.kind === 'move') {
+            const progress = Math.min(1, (now - animation.start) / animation.duration);
+            if (progress >= 1) {
+                game.characterAnimations[key] = null;
+                return { x: boss.x, y: boss.y, opacity: 1, offsetX: 0, offsetY: 0 };
+            }
+            return {
+                x: animation.from.x + (animation.to.x - animation.from.x) * progress,
+                y: animation.from.y + (animation.to.y - animation.from.y) * progress,
+                opacity: 1,
+                offsetX: 0,
+                offsetY: 0,
+            };
+        }
+        const progress = Math.min(1, (now - animation.start) / PORTAL_ANIM_MS);
+        if (animation.phase === 'enter') {
+            const easedProgress = cubicBezierProgress(progress, 0.42, 0, 1, 1);
+            return {
+                x: boss.x,
+                y: boss.y,
+                opacity: 1 - 0.3 * easedProgress,
+                offsetX: animation.enterX * easedProgress,
+                offsetY: animation.enterY * easedProgress,
+            };
+        }
+        const easedProgress = cubicBezierProgress(progress, 0, 0, 0.58, 1);
+        return {
+            x: boss.x,
+            y: boss.y,
+            opacity: 0.7 + 0.3 * easedProgress,
+            offsetX: animation.exitX * (1 - easedProgress),
+            offsetY: animation.exitY * (1 - easedProgress),
+        };
+    }
+
     function getCharacterVisual(type, now) {
         const animation = game.characterAnimations[type];
         const character = game[type];
@@ -867,7 +921,8 @@
     }
 
     function advanceCharacterAnimations(now) {
-        for (const type of ['player', 'boss']) {
+        const keys = ['player', ...game.bosses.map((_, i) => `boss_${i}`)];
+        for (const type of keys) {
             const animation = game.characterAnimations[type];
             if (!animation || animation.kind !== 'portal') continue;
             if (animation.phase === 'enter' && now >= animation.start + PORTAL_ANIM_MS) {
@@ -959,12 +1014,9 @@
         );
     }
 
-    function getHitTrembleOffset(type, now) {
-        const hitTime = type === 'player' ? game.playerHitTime : game.bossHitTime;
-        const hitDir = type === 'player' ? game.playerHitDir : game.bossHitDir;
+    function getHitTrembleOffset(hitTime, hitDir, now) {
         if (!hitTime || !hitDir) return { dx: 0, dy: 0 };
         const elapsed = now - hitTime;
-        if (elapsed >= HIT_FLASH_MS) return { dx: 0, dy: 0 };
         if (elapsed >= HIT_FLASH_MS / 2) return { dx: 0, dy: 0 };
         const vec = DIRECTIONS[hitDir];
         const px = HIT_TREMBLE_PX / game.cellWidth;
@@ -972,77 +1024,80 @@
         return { dx: vec.x * px, dy: vec.y * py };
     }
 
-    function drawCharacter(type, now, visual = getCharacterVisual(type, now)) {
+    function drawBoss(bossIndex, now, visual = getBossVisual(bossIndex, now)) {
         const context = elements.fieldContext;
-        const character = game[type];
-        const tremble = getHitTrembleOffset(type, now);
+        const boss = game.bosses[bossIndex];
+        const tremble = getHitTrembleOffset(boss.hitTime, boss.hitDir, now);
         const left = (visual.x + tremble.dx) * game.cellWidth + visual.offsetX * game.cellWidth;
         const top = (visual.y + tremble.dy - CELL_TOP_OFFSET) * game.cellHeight + visual.offsetY * game.cellHeight;
         context.save();
         context.globalAlpha = visual.opacity;
-        context.imageSmoothingEnabled = type !== 'boss';
+        context.imageSmoothingEnabled = false;
         const pNow = performance.now();
-        if (type === 'player') {
-            const sprite = SPRITES.player[character.direction];
-            drawSprite(sprite, left, top, game.cellWidth, game.cellHeight);
-            const tight = game.playerSpriteBounds[character.direction];
-            const xScale = game.cellWidth / TILE_SIZE;
-            const yScale = game.cellHeight / TILE_SIZE;
-            for (const key of ['playerFireFlash']) {
-                const flash = game[key];
-                if (!flash) continue;
-                if (pNow < flash.until) {
-                    drawFlashOverlay(context, sprite, tight, left, top, xScale, yScale, flash.direction, true);
-                } else {
-                    game[key] = null;
-                }
-            }
-            if (game.playerHitTime && pNow - game.playerHitTime < HIT_FLASH_MS) {
-                drawFlashOverlay(context, sprite, tight, left, top, xScale, yScale, game.playerHitDir ?? 'd', true);
-            }
+        const defeatAnim = boss.defeatAnim;
+        if (defeatAnim?.phase === 'circle1' || defeatAnim?.phase === 'circle2' || defeatAnim?.phase === 'circle3' || defeatAnim?.phase === 'pause') {
+            if (defeatAnim.phase === 'pause') { context.restore(); return; }
+            const circleSprite = defeatAnim.phase === 'circle2' ? SPRITES.defeatCircle2 : SPRITES.defeatCircle1;
+            const scale = game.cellWidth / TILE_SIZE;
+            const circleLeft = Math.round(defeatAnim.bossX * game.cellWidth + (game.cellWidth - circleSprite.width * scale) / 2);
+            const circleTop = Math.round((defeatAnim.bossY - CELL_TOP_OFFSET) * game.cellHeight + (game.cellHeight - circleSprite.height * scale) / 2);
+            drawSprite(circleSprite, circleLeft, circleTop, circleSprite.width * scale, circleSprite.height * scale);
         } else {
-            const defeatAnim = game.bossDefeatAnim;
-            if (defeatAnim?.phase === 'circle1' || defeatAnim?.phase === 'circle2' || defeatAnim?.phase === 'circle3' || defeatAnim?.phase === 'pause') {
-                if (defeatAnim.phase === 'pause') { context.restore(); return; }
-                const circleSprite = defeatAnim.phase === 'circle2' ? SPRITES.defeatCircle2 : SPRITES.defeatCircle1;
-                const scale = game.cellWidth / TILE_SIZE;
-                const circleLeft = Math.round(defeatAnim.bossX * game.cellWidth + (game.cellWidth - circleSprite.width * scale) / 2);
-                const circleTop = Math.round((defeatAnim.bossY - CELL_TOP_OFFSET) * game.cellHeight + (game.cellHeight - circleSprite.height * scale) / 2);
-                context.imageSmoothingEnabled = false;
-                drawSprite(circleSprite, circleLeft, circleTop, circleSprite.width * scale, circleSprite.height * scale);
-            } else {
-                const bossType = character.type ?? 'b';
-                const spriteSet = bossType === 'c' ? SPRITES.chili : bossType === 'm' ? SPRITES.mini : SPRITES.boss;
-                const layoutSet = bossType === 'c' ? CHILI_SPRITE_LAYOUT : bossType === 'm' ? MINI_SPRITE_LAYOUT : BOSS_SPRITE_LAYOUT;
-                const boundsKey = bossType === 'c' ? 'chiliSpriteBounds' : bossType === 'm' ? 'miniSpriteBounds' : 'bossSpriteBounds';
-                const layout = layoutSet[character.direction];
-                const sprite = spriteSet[character.direction];
-                const scale = game.cellWidth / TILE_SIZE;
-                let bossLeft = left + (TILE_SIZE / 2 - layout.bodyCenterX) * scale;
-                let bossTop = top + (11 - layout.bodyTop) * scale;
-                if (defeatAnim?.phase === 'shake') {
-                    bossLeft += Math.round((Math.random() * 2 - 1) * BOSS_DEFEAT_SHAKE_PX);
-                    bossTop += Math.round((Math.random() * 2 - 1) * BOSS_DEFEAT_SHAKE_PX);
+            const bossType = boss.type ?? 'b';
+            const spriteSet = bossType === 'c' ? SPRITES.chili : bossType === 'm' ? SPRITES.mini : SPRITES.boss;
+            const layoutSet = bossType === 'c' ? CHILI_SPRITE_LAYOUT : bossType === 'm' ? MINI_SPRITE_LAYOUT : BOSS_SPRITE_LAYOUT;
+            const boundsKey = bossType === 'c' ? 'chiliSpriteBounds' : bossType === 'm' ? 'miniSpriteBounds' : 'bossSpriteBounds';
+            const layout = layoutSet[boss.direction];
+            const sprite = spriteSet[boss.direction];
+            const scale = game.cellWidth / TILE_SIZE;
+            let bossLeft = left + (TILE_SIZE / 2 - layout.bodyCenterX) * scale;
+            let bossTop = top + (11 - layout.bodyTop) * scale;
+            if (defeatAnim?.phase === 'shake') {
+                bossLeft += Math.round((Math.random() * 2 - 1) * BOSS_DEFEAT_SHAKE_PX);
+                bossTop += Math.round((Math.random() * 2 - 1) * BOSS_DEFEAT_SHAKE_PX);
+            }
+            const bossWidth = layout.width * scale;
+            const bossHeight = sprite.height * scale;
+            drawSprite(sprite, bossLeft, bossTop, bossWidth, bossHeight);
+            if (!defeatAnim) {
+                const tight = game[boundsKey]?.[boss.direction];
+                if (boss.fireFlash && pNow < boss.fireFlash.until) {
+                    drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, boss.fireFlash.direction, false);
+                } else if (boss.fireFlash) {
+                    boss.fireFlash = null;
                 }
-                const bossWidth = layout.width * scale;
-                const bossHeight = sprite.height * scale;
-                drawSprite(sprite, bossLeft, bossTop, bossWidth, bossHeight);
-                if (!defeatAnim) {
-                    const tight = game[boundsKey]?.[character.direction];
-                    for (const key of ['bossFireFlash']) {
-                        const flash = game[key];
-                        if (!flash) continue;
-                        if (pNow < flash.until) {
-                            drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, flash.direction, false);
-                        } else {
-                            game[key] = null;
-                        }
-                    }
-                    if (game.bossHitTime && pNow - game.bossHitTime < HIT_FLASH_MS) {
-                        drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, game.bossHitDir ?? 'd', false);
-                    }
+                if (boss.hitTime && pNow - boss.hitTime < HIT_FLASH_MS) {
+                    drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, boss.hitDir ?? 'd', false);
                 }
             }
+        }
+        context.restore();
+    }
+
+    function drawCharacter(type, now, visual = getCharacterVisual(type, now)) {
+        const context = elements.fieldContext;
+        const character = game[type];
+        const tremble = getHitTrembleOffset(game.playerHitTime, game.playerHitDir, now);
+        const left = (visual.x + tremble.dx) * game.cellWidth + visual.offsetX * game.cellWidth;
+        const top = (visual.y + tremble.dy - CELL_TOP_OFFSET) * game.cellHeight + visual.offsetY * game.cellHeight;
+        context.save();
+        context.globalAlpha = visual.opacity;
+        context.imageSmoothingEnabled = true;
+        const pNow = performance.now();
+        const sprite = SPRITES.player[character.direction];
+        drawSprite(sprite, left, top, game.cellWidth, game.cellHeight);
+        const tight = game.playerSpriteBounds[character.direction];
+        const xScale = game.cellWidth / TILE_SIZE;
+        const yScale = game.cellHeight / TILE_SIZE;
+        if (game.playerFireFlash) {
+            if (pNow < game.playerFireFlash.until) {
+                drawFlashOverlay(context, sprite, tight, left, top, xScale, yScale, game.playerFireFlash.direction, true);
+            } else {
+                game.playerFireFlash = null;
+            }
+        }
+        if (game.playerHitTime && pNow - game.playerHitTime < HIT_FLASH_MS) {
+            drawFlashOverlay(context, sprite, tight, left, top, xScale, yScale, game.playerHitDir ?? 'd', true);
         }
         context.restore();
     }
@@ -1112,7 +1167,7 @@
         const nextY = game.player.y + vector.y;
         const move = resolvePortalMove(
             game.player,
-            game.boss,
+            game.bosses.filter((b) => b.hp > 0),
             nextX,
             nextY,
             vector,
@@ -1181,7 +1236,11 @@
         drawField();
     }
 
-    function findPortalExit(portal, blockingCharacter) {
+    function isBlockedBy(blockers, x, y) {
+        return blockers.some((c) => isCharacterAt(c, x, y));
+    }
+
+    function findPortalExit(portal, blockers) {
         if (!portal) return null;
         const candidates = portal.kind === 'wall'
             ? [{ ...portal.trigger, exitDirection: portal.direction }]
@@ -1189,12 +1248,12 @@
 
         return candidates.find(({ x, y }) =>
             isWalkable(x, y)
-            && !isCharacterAt(blockingCharacter, x, y));
+            && !isBlockedBy(blockers, x, y));
     }
 
     function resolvePortalMove(
         movingCharacter,
-        blockingCharacter,
+        blockers,
         nextX,
         nextY,
         movement,
@@ -1204,13 +1263,13 @@
         const portal = portalLock ? null : foundWallPortal;
         if (!portal) {
             return isWalkable(nextX, nextY)
-                && !isCharacterAt(blockingCharacter, nextX, nextY)
+                && !isBlockedBy(blockers, nextX, nextY)
                 ? { x: nextX, y: nextY, teleported: false }
                 : { x: movingCharacter.x, y: movingCharacter.y, teleported: false };
         }
 
         const destination = pairedPortal(portal);
-        const exit = findPortalExit(destination, blockingCharacter);
+        const exit = findPortalExit(destination, blockers);
         return exit
             ? {
                 ...exit,
@@ -1222,69 +1281,71 @@
     }
 
     // Boss decisions and combat.
-    function moveBoss() {
-        if (game.isBossTeleporting) return;
-        const bossType = game.boss.type;
-        if (bossType === 'b' && game.bossBurstActive) return;
+    function moveBoss(bossIndex) {
+        const boss = game.bosses[bossIndex];
+        if (boss.hp <= 0 || boss.isTeleporting) return;
+        const bossType = boss.type;
+        if (bossType === 'b' && boss.burstActive) return;
 
-        const dx = game.player.x - game.boss.x;
-        const dy = game.player.y - game.boss.y;
+        const dx = game.player.x - boss.x;
+        const dy = game.player.y - boss.y;
         const hasLos = dx === 0 || dy === 0;
         const fireChance = hasLos ? BOSS_FIRE_CHANCE_LOS : BOSS_FIRE_CHANCE_RANDOM;
         if (Math.random() < fireChance) {
-            fireBoss();
+            fireBoss(bossIndex);
             return;
         }
 
+        const otherBlockers = [game.player, ...game.bosses.filter((b, i) => i !== bossIndex && b.hp > 0)];
         const options = Object.entries(DIRECTIONS)
             .map(([direction, vector]) => ({
                 direction,
                 ...resolvePortalMove(
-                    game.boss,
-                    game.player,
-                    game.boss.x + vector.x,
-                    game.boss.y + vector.y,
+                    boss,
+                    otherBlockers,
+                    boss.x + vector.x,
+                    boss.y + vector.y,
                     vector,
-                    game.bossPortalLock,
+                    boss.portalLock,
                 ),
             }))
             .filter(({ x, y, teleported }) =>
-                teleported || x !== game.boss.x || y !== game.boss.y);
+                teleported || x !== boss.x || y !== boss.y);
         if (options.length === 0) {
-            game.bossPortalLock = null;
+            boss.portalLock = null;
             return;
         }
 
         const next = randomItem(options);
         if (next.teleported) {
-            game.isBossTeleporting = true;
-            game.boss.direction = next.direction;
+            boss.isTeleporting = true;
+            boss.direction = next.direction;
             updateEntities();
             animatePortalTravel(
-                'boss',
+                `boss_${bossIndex}`,
                 DIRECTIONS[next.direction],
                 next.exitDirection,
                 () => {
-                    game.boss.x = next.x;
-                    game.boss.y = next.y;
-                    game.boss.direction = next.exitDirection;
-                    game.bossPortalLock = next.portalLock;
+                    boss.x = next.x;
+                    boss.y = next.y;
+                    boss.direction = next.exitDirection;
+                    boss.portalLock = next.portalLock;
                     rotateWaterAt(next.x, next.y);
                 },
                 () => {
-                    game.isBossTeleporting = false;
+                    boss.isTeleporting = false;
                 },
             );
             return;
         }
 
-        const startsOnWater = game.waterTiles.has(tileKey(game.boss.x, game.boss.y));
-        const from = { x: game.boss.x, y: game.boss.y };
-        game.boss.x = next.x;
-        game.boss.y = next.y;
-        game.bossPortalLock = null;
-        game.boss.direction = next.direction;
-        game.characterAnimations.boss = {
+        const startsOnWater = game.waterTiles.has(tileKey(boss.x, boss.y));
+        const from = { x: boss.x, y: boss.y };
+        boss.x = next.x;
+        boss.y = next.y;
+        boss.portalLock = null;
+        boss.direction = next.direction;
+        game.characterAnimations[`boss_${bossIndex}`] = {
             kind: 'move',
             from,
             to: { x: next.x, y: next.y },
@@ -1295,51 +1356,54 @@
         updateEntities();
     }
 
-    function fireBossDirection(direction) {
-        if (game.boss.type !== 'b') playSfx('shoot');
+    function fireBossDirection(bossIndex, direction) {
+        const boss = game.bosses[bossIndex];
+        if (boss.type !== 'b') playSfx('shoot');
         const until = performance.now() + FIRE_FLASH_MS;
-        game.boss.direction = direction;
-        game.bossFireFlash = { direction, until };
+        boss.direction = direction;
+        boss.fireFlash = { direction, until };
         updateEntities();
-        const range = game.boss.type === 'b' ? Infinity : PLAYER_SHOT_RANGE;
-        spawnShot('boss', game.boss, direction, range);
+        const range = boss.type === 'b' ? Infinity : PLAYER_SHOT_RANGE;
+        spawnShot(`boss_${bossIndex}`, boss, direction, range);
     }
 
-    function fireBoss() {
-        const dx = game.player.x - game.boss.x;
-        const dy = game.player.y - game.boss.y;
+    function fireBoss(bossIndex) {
+        const boss = game.bosses[bossIndex];
+        const dx = game.player.x - boss.x;
+        const dy = game.player.y - boss.y;
         const direction = Math.abs(dx) >= Math.abs(dy)
             ? (dx >= 0 ? 'r' : 'l')
             : (dy > 0 ? 'd' : 'u');
 
-        if (game.boss.type === 'b') {
-            if (game.bossBurstActive) return;
-            game.bossBurstActive = true;
-            game.bossBurstCount = 0;
+        if (boss.type === 'b') {
+            if (boss.burstActive) return;
+            boss.burstActive = true;
+            boss.burstCount = 0;
             playSfx('minigun');
-            fireBurstShot(direction);
+            fireBurstShot(bossIndex, direction);
         } else {
-            fireBossDirection(direction);
+            fireBossDirection(bossIndex, direction);
         }
     }
 
-    function fireBurstShot(direction) {
+    function fireBurstShot(bossIndex, direction) {
         if (game.paused) return;
-        fireBossDirection(direction);
-        game.bossBurstCount++;
-        if (game.bossBurstCount < 3) {
-            game.bossBurstTimer = setTimeout(() => fireBurstShot(direction), BURST_SHOT_DELAY_MS);
+        const boss = game.bosses[bossIndex];
+        fireBossDirection(bossIndex, direction);
+        boss.burstCount++;
+        if (boss.burstCount < 3) {
+            boss.burstTimer = setTimeout(() => fireBurstShot(bossIndex, direction), BURST_SHOT_DELAY_MS);
         } else {
             const waitForClear = () => {
-                const hasBossShots = game.shots.some((s) => s.owner === 'boss');
+                const hasBossShots = game.shots.some((s) => s.owner === `boss_${bossIndex}`);
                 if (hasBossShots) {
-                    game.bossBurstTimer = setTimeout(waitForClear, 50);
+                    boss.burstTimer = setTimeout(waitForClear, 50);
                 } else {
-                    game.bossBurstActive = false;
-                    game.bossBurstCount = 0;
+                    boss.burstActive = false;
+                    boss.burstCount = 0;
                 }
             };
-            game.bossBurstTimer = setTimeout(waitForClear, 50);
+            boss.burstTimer = setTimeout(waitForClear, 50);
         }
     }
 
@@ -1362,7 +1426,7 @@
             remainingRange: range,
             path: [],
             portalLock: null,
-            stepMs: owner === 'boss' ? BOSS_SHOT_STEP_MS : PLAYER_SHOT_STEP_MS,
+            stepMs: owner !== 'player' ? BOSS_SHOT_STEP_MS : PLAYER_SHOT_STEP_MS,
             timer: null,
             done: false,
         };
@@ -1384,11 +1448,14 @@
         const nextY = shot.y + vector.y;
 
         const hitsPlayer = shot.owner !== 'player' && isCharacterAt(game.player, nextX, nextY);
-        const hitsBoss = shot.owner !== 'boss' && isCharacterAt(game.boss, nextX, nextY);
+        const hitBossIndex = game.bosses.findIndex((b) =>
+            b.hp > 0
+            && !(shot.owner === `boss_${game.bosses.indexOf(b)}`)
+            && isCharacterAt(b, nextX, nextY));
 
-        if (!isWalkable(nextX, nextY) || hitsPlayer || hitsBoss) {
+        if (!isWalkable(nextX, nextY) || hitsPlayer || hitBossIndex !== -1) {
             if (hitsPlayer) applyDamage('player', shot.direction);
-            if (hitsBoss) applyDamage('boss', shot.direction);
+            if (hitBossIndex !== -1) applyDamage('boss', shot.direction, hitBossIndex);
             finishShot(shot);
             return;
         }
@@ -1402,10 +1469,10 @@
         if (!portal) return false;
 
         const destination = pairedPortal(portal);
-        const exit = destination && findPortalExit(destination, { x: -1, y: -1 });
+        const exit = destination && findPortalExit(destination, []);
         if (!exit
             || isCharacterAt(game.player, exit.x, exit.y)
-            || isCharacterAt(game.boss, exit.x, exit.y)) {
+            || game.bosses.some((b) => b.hp > 0 && isCharacterAt(b, exit.x, exit.y))) {
             finishShot(shot);
             return true;
         }
@@ -1453,12 +1520,14 @@
             clearTimeout(shot.timer);
         }
         game.shots = [];
-        if (game.bossBurstTimer) { clearTimeout(game.bossBurstTimer); game.bossBurstTimer = null; }
-        game.bossBurstActive = false;
-        game.bossBurstCount = 0;
+        for (const boss of game.bosses) {
+            if (boss.burstTimer) { clearTimeout(boss.burstTimer); boss.burstTimer = null; }
+            boss.burstActive = false;
+            boss.burstCount = 0;
+        }
     }
 
-    function applyDamage(target, shotDirection) {
+    function applyDamage(target, shotDirection, bossIndex = 0) {
         playSfx('damage');
         const hitDir = OPPOSITE_DIR[shotDirection];
         if (target === 'player') {
@@ -1470,24 +1539,32 @@
                 setTimeout(showGameOver, HIT_FLASH_MS);
             }
         } else {
-            game.bossHp--;
-            game.bossHitTime = performance.now();
-            game.bossHitDir = hitDir;
+            const boss = game.bosses[bossIndex];
+            boss.hp--;
+            boss.hitTime = performance.now();
+            boss.hitDir = hitDir;
             drawField();
-            if (game.bossHp <= 0) {
+            if (boss.hp <= 0) {
+                if (boss.timer) { clearTimeout(boss.timer); boss.timer = null; }
+                if (boss.burstTimer) { clearTimeout(boss.burstTimer); boss.burstTimer = null; }
+                boss.burstActive = false;
+                boss.burstCount = 0;
+                const allDefeated = game.bosses.every((b) => b.hp <= 0);
                 const isLastLevel = game.currentLevelIndex + 1 >= (game.levelCount ?? 1);
                 setTimeout(() => {
-                    pauseGame();
-                    clearShots();
-                    playSfx(isLastLevel ? 'victory' : 'levelend');
-                    game.bossDefeatAnim = {
+                    if (allDefeated) {
+                        pauseGame();
+                        clearShots();
+                        playSfx(isLastLevel ? 'victory' : 'levelend');
+                    }
+                    boss.defeatAnim = {
                         phase: 'spin',
                         startMs: performance.now(),
-                        bossX: game.boss.x,
-                        bossY: game.boss.y,
+                        bossX: boss.x,
+                        bossY: boss.y,
                         isLastLevel,
                     };
-                    game.boss.direction = BOSS_DEFEAT_SPIN_DIRS[0];
+                    boss.direction = BOSS_DEFEAT_SPIN_DIRS[0];
                     drawField();
                 }, HIT_FLASH_MS);
             }
@@ -1512,19 +1589,21 @@
         return JOYSTICK_STEP_MS / movementSpeedFactor(isOnWater);
     }
 
-    function getBossStepMs() {
-        const isOnWater = game.waterTiles.has(tileKey(game.boss.x, game.boss.y));
-        const baseMs = game.boss.type === 'c' ? BOSS_STEP_MS_FAST : BOSS_STEP_MS;
+    function getBossStepMs(bossIndex) {
+        const boss = game.bosses[bossIndex];
+        const isOnWater = game.waterTiles.has(tileKey(boss.x, boss.y));
+        const baseMs = boss.type === 'c' ? BOSS_STEP_MS_FAST : BOSS_STEP_MS;
         return baseMs / movementSpeedFactor(isOnWater);
     }
 
-    function scheduleBossMove() {
+    function scheduleBossMove(bossIndex) {
         if (game.paused) return;
-        game.bossTimer = setTimeout(() => {
+        const boss = game.bosses[bossIndex];
+        boss.timer = setTimeout(() => {
             if (game.paused) return;
-            moveBoss();
-            scheduleBossMove();
-        }, getBossStepMs());
+            moveBoss(bossIndex);
+            scheduleBossMove(bossIndex);
+        }, getBossStepMs(bossIndex));
     }
 
     function scheduleJoystickMove(delay = getPlayerMoveDelay()) {
@@ -1692,11 +1771,11 @@
         if (game.lockedDirection) {
             game.lockedDirection = rotateDirection(game.lockedDirection, rotationTurns);
         }
-        game.boss = {
-            ...rotatePosition(game.boss),
-            direction: rotateDirection(game.boss.direction, rotationTurns),
-            type: game.boss.type,
-        };
+        game.bosses = game.bosses.map((boss) => ({
+            ...boss,
+            ...rotatePosition(boss),
+            direction: rotateDirection(boss.direction, rotationTurns),
+        }));
         game.waterTiles = rotateKeySet(game.waterTiles, rotatePosition);
         game.waterRotations = new Map(
             [...game.waterRotations].map(([key, rotation]) => {
@@ -2074,8 +2153,10 @@
 
     function pauseGame() {
         game.paused = true;
-        if (game.bossTimer) { clearTimeout(game.bossTimer); game.bossTimer = null; }
-        if (game.bossBurstTimer) { clearTimeout(game.bossBurstTimer); game.bossBurstTimer = null; }
+        for (const boss of game.bosses) {
+            if (boss.timer) { clearTimeout(boss.timer); boss.timer = null; }
+            if (boss.burstTimer) { clearTimeout(boss.burstTimer); boss.burstTimer = null; }
+        }
         clearJoystickMove();
         clearKeyboardMove();
         pauseMusic();
@@ -2083,7 +2164,9 @@
 
     function resumeGame() {
         game.paused = false;
-        scheduleBossMove();
+        for (let i = 0; i < game.bosses.length; i++) {
+            if (game.bosses[i].hp > 0) scheduleBossMove(i);
+        }
         resumeMusic();
     }
 
@@ -2146,13 +2229,13 @@
     }
 
     async function loadLevelAtIndex(index) {
-        if (game.bossTimer) { clearTimeout(game.bossTimer); game.bossTimer = null; }
+        for (const boss of game.bosses) {
+            if (boss.timer) { clearTimeout(boss.timer); boss.timer = null; }
+        }
         clearJoystickMove();
         clearKeyboardMove();
         clearShots();
         game.playerFireFlash = null;
-        game.bossFireFlash = null;
-        game.bossDefeatAnim = null;
         game.terrainCanvas = null;
 
         const level = await loadLevelByIndex(index);
@@ -2167,13 +2250,23 @@
         game.waterRotations = level.waterRotations;
         game.portals = level.portals;
         game.player = level.player;
-        game.boss = level.boss;
+        game.bosses = level.bosses.map((b) => ({
+            ...b,
+            hp: BOSS_HP[b.type] ?? BOSS_HP.b,
+            hitTime: null,
+            hitDir: null,
+            isTeleporting: false,
+            portalLock: null,
+            fireFlash: null,
+            burstActive: false,
+            burstCount: 0,
+            burstTimer: null,
+            timer: null,
+            defeatAnim: null,
+        }));
         game.playerHp = PLAYER_HP;
-        game.bossHp = BOSS_HP[level.boss.type] ?? BOSS_HP.b;
         game.isPlayerTeleporting = false;
-        game.isBossTeleporting = false;
         game.playerPortalLock = null;
-        game.bossPortalLock = null;
         game.lockedDirection = null;
 
         const levelColumns = game.columns;
