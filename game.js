@@ -4,7 +4,7 @@
     const SPRITE_SHEET_SIZE = 666;
     const ORIENTATION_QUERY = '(orientation: landscape)';
     const TILE_SIZE = 60;
-    const LEVEL_FILES = Array.from({ length: 3 }, (_, index) =>
+    const LEVEL_FILES = Array.from({ length: 20 }, (_, index) =>
         `levels/level${String(index + 1).padStart(3, '0')}.csv?v=50`);
     const WATER_ROTATIONS = [0, 90, 180, 270];
     const CHARACTER_SPEED_FACTOR = 0.67;
@@ -50,9 +50,9 @@
 
     const AUDIO_MUSIC_INTRO = 'assets/sounds/intro.ogg';
     const AUDIO_MUSIC_LEVELS = [
-        'assets/sounds/level01.ogg',
-        'assets/sounds/level02.ogg',
-        'assets/sounds/level03.ogg',
+        'assets/sounds/song01.ogg',
+        'assets/sounds/song02.ogg',
+        'assets/sounds/song03.ogg',
     ];
     const AUDIO_SFX_FILES = {
         move: 'assets/sounds/sfx_move.ogg',
@@ -1593,6 +1593,7 @@
         playSfx('damage');
         const hitDir = OPPOSITE_DIR[shotDirection];
         if (target === 'player') {
+            if (game.playerHp <= 0 || game.playerDefeatAnim) return;
             game.playerHp--;
             game.playerHitTime = performance.now();
             game.playerHitDir = hitDir;
@@ -2362,7 +2363,7 @@
         const loadPromise = loadLevelAtIndex(index);
         showLevelIntro(index + 1, () => {
             void loadPromise.then(() => {
-                playMusic(AUDIO_MUSIC_LEVELS[index] ?? AUDIO_MUSIC_LEVELS[AUDIO_MUSIC_LEVELS.length - 1]);
+                playMusic(AUDIO_MUSIC_LEVELS[index % AUDIO_MUSIC_LEVELS.length]);
                 resumeGame();
             }).catch((error) => {
                 console.error('Failed to load level', index, error);
