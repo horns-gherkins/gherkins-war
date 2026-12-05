@@ -661,7 +661,8 @@
         for (const shot of game.shots) drawShotItem(shot);
         const depthLayers = [...game.wallDepthLayers];
         for (let i = 0; i < game.bosses.length; i++) {
-            if (game.bosses[i].hp <= 0 && !game.bosses[i].defeatAnim) continue;
+            const _boss = game.bosses[i];
+            if (_boss.hp <= 0 && !_boss.defeatAnim && !(_boss.hitTime && now - _boss.hitTime < HIT_FLASH_MS)) continue;
             const bossIndex = i;
             const visual = getBossVisual(bossIndex, now);
             depthLayers.push({
@@ -2048,6 +2049,7 @@
             el.preload = 'auto';
             el.loop = true;
             el.crossOrigin = 'anonymous';
+            el.load();
             const source = getAudioContext().createMediaElementSource(el);
             source.connect(audio.musicGain);
             audio.musicBuffers[url] = { el, source };
@@ -2349,6 +2351,7 @@
             rotateLevel(levelColumns, levelRows, rotationTurns);
         }
         renderLevel();
+        getTerrainCanvas();
         drawField();
         updateDebugStatus();
     }
