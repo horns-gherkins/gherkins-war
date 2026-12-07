@@ -240,6 +240,7 @@
         tiltEdgeWidth: 0,
         tiltStatus: null,
         introMusicTimer: null,
+        levelTransitionActive: false,
         musicVolume: DEFAULT_MUSIC_VOLUME,
         sfxVolume: DEFAULT_SFX_VOLUME,
         musicEnabled: true,
@@ -659,7 +660,7 @@
 
         drawTopBoundary();
         for (const shot of game.shots) drawShotItem(shot);
-        const depthLayers = [...game.wallDepthLayers];
+        const depthLayers = [...(game.wallDepthLayers ?? [])];
         for (let i = 0; i < game.bosses.length; i++) {
             if (game.bosses[i].hp <= 0 && !game.bosses[i].defeatAnim) continue;
             const bossIndex = i;
@@ -1999,10 +2000,14 @@
         ctx: null,
         musicGain: null,
         sfxGain: null,
-        musicEl: null,
-        musicSource: null,
+        musicNode: null,
+        musicPausedAt: 0,
+        musicStartedAt: 0,
+        musicLoop: true,
         sfxBuffers: {},
         musicBuffers: {},
+        musicFetching: new Set(),
+        sfxFetching: new Set(),
         unlocked: false,
         currentUrl: null,
     };
@@ -2024,18 +2029,19 @@
         if (audio.unlocked) return;
         audio.unlocked = true;
         const ctx = getAudioContext();
-        void (ctx.state === 'suspended' ? ctx.resume() : Promise.resolve()).then(() => {
-            preloadMusic();
-            preloadSfx();
-            startMusicEl(audio.currentUrl ?? AUDIO_MUSIC_INTRO, true);
-        });
+        if (!audio.currentUrl) audio.currentUrl = AUDIO_MUSIC_INTRO;
+        preloadMusic();
+        preloadSfx();
+        void ctx.resume();
     }
 
     function preloadSfx() {
         for (const [key, url] of Object.entries(AUDIO_SFX_FILES)) {
+            if (audio.sfxBuffers[key] || audio.sfxFetching.has(key)) continue;
+            audio.sfxFetching.add(key);
             fetch(url)
                 .then((r) => r.arrayBuffer())
-                .then((buf) => getAudioContext().decodeAudioData(buf))
+                .then((buf) => getAudioContext().decodeAudioData(buf.slice(0)))
                 .then((decoded) => { audio.sfxBuffers[key] = decoded; })
                 .catch(() => {});
         }
@@ -2043,14 +2049,16 @@
 
     function preloadMusic() {
         for (const url of [AUDIO_MUSIC_INTRO, ...AUDIO_MUSIC_LEVELS]) {
-            if (audio.musicBuffers[url]) continue;
-            const el = new Audio(url);
-            el.preload = 'auto';
-            el.loop = true;
-            el.crossOrigin = 'anonymous';
-            const source = getAudioContext().createMediaElementSource(el);
-            source.connect(audio.musicGain);
-            audio.musicBuffers[url] = { el, source };
+            if (audio.musicBuffers[url] || audio.musicFetching.has(url)) continue;
+            audio.musicFetching.add(url);
+            fetch(url)
+                .then((r) => r.arrayBuffer())
+                .then((buf) => getAudioContext().decodeAudioData(buf.slice(0)))
+                .then((decoded) => {
+                    audio.musicBuffers[url] = decoded;
+                    if (audio.currentUrl === url) startMusicNode(url, audio.musicLoop);
+                })
+                .catch(() => {});
         }
     }
 
@@ -2065,55 +2073,98 @@
             source.connect(audio.sfxGain);
             source.start();
         };
-        if (ctx.state === 'suspended') {
+        if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
             void ctx.resume().then(play);
         } else {
             play();
         }
     }
 
-    function startMusicEl(url, loop) {
-        if (audio.musicEl) {
-            audio.musicEl.pause();
-            audio.musicEl = null;
-            audio.musicSource = null;
+    function startMusicNode(url, loop) {
+        if (audio.musicNode) {
+            try { audio.musicNode.stop(); } catch (e) {}
+            audio.musicNode = null;
         }
+        audio.musicLoop = loop ?? true;
+        audio.musicPausedAt = 0;
+        audio.musicStartedAt = 0;
         if (!game.musicEnabled) return;
-        const preloaded = audio.musicBuffers[url];
-        let el, source;
-        if (preloaded) {
-            el = preloaded.el;
-            source = preloaded.source;
-            el.currentTime = 0;
+        const buffer = audio.musicBuffers[url];
+        if (!buffer) return;
+        const ctx = getAudioContext();
+        const play = () => {
+            if (audio.currentUrl !== url) return;
+            if (audio.musicNode) {
+                try { audio.musicNode.stop(); } catch (e) {}
+                audio.musicNode = null;
+            }
+            const node = ctx.createBufferSource();
+            node.buffer = buffer;
+            node.loop = audio.musicLoop;
+            node.connect(audio.musicGain);
+            node.start(0);
+            audio.musicNode = node;
+            audio.musicStartedAt = ctx.currentTime;
+        };
+        if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+            void ctx.resume().then(play);
         } else {
-            el = new Audio(url);
-            el.crossOrigin = 'anonymous';
-            source = getAudioContext().createMediaElementSource(el);
-            source.connect(audio.musicGain);
+            play();
         }
-        el.loop = loop ?? true;
-        audio.musicEl = el;
-        audio.musicSource = source;
-        void el.play().catch(() => {});
     }
 
     function playMusic(url, loop) {
+        const prev = audio.currentUrl;
         audio.currentUrl = url;
+        audio.musicLoop = loop ?? true;
         if (!audio.unlocked) return;
-        if (audio.musicEl && !audio.musicEl.paused && audio.musicEl.src.endsWith(url)) return;
-        startMusicEl(url, loop ?? true);
+        if (prev === url && audio.musicNode) return;
+        startMusicNode(url, audio.musicLoop);
+    }
+
+    function resumeAudioContext() {
+        if (!audio.ctx) return;
+        const ctx = audio.ctx;
+        if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+            void ctx.resume().then(() => {
+                audioLog('[audio] ctx resumed from ' + ctx.state + ' → ' + ctx.state);
+                if (!audio.musicNode && audio.currentUrl && game.musicEnabled) {
+                    resumeMusic();
+                }
+            });
+        }
     }
 
     function pauseMusic() {
-        if (audio.musicEl && !audio.musicEl.paused) audio.musicEl.pause();
+        if (!audio.musicNode) return;
+        const ctx = getAudioContext();
+        audio.musicPausedAt = ctx.currentTime - audio.musicStartedAt;
+        try { audio.musicNode.stop(); } catch (e) {}
+        audio.musicNode = null;
     }
 
     function resumeMusic() {
         if (!audio.unlocked || !game.musicEnabled) return;
-        if (audio.musicEl && audio.musicEl.paused) {
-            void audio.musicEl.play().catch(() => {});
-        } else if (!audio.musicEl && audio.currentUrl) {
-            startMusicEl(audio.currentUrl, true);
+        if (audio.musicNode || !audio.currentUrl) return;
+        const buffer = audio.musicBuffers[audio.currentUrl];
+        if (!buffer) return;
+        const ctx = getAudioContext();
+        const offset = audio.musicLoop
+            ? audio.musicPausedAt % buffer.duration
+            : audio.musicPausedAt;
+        const play = () => {
+            const node = ctx.createBufferSource();
+            node.buffer = buffer;
+            node.loop = audio.musicLoop;
+            node.connect(audio.musicGain);
+            node.start(0, offset);
+            audio.musicNode = node;
+            audio.musicStartedAt = ctx.currentTime - offset;
+        };
+        if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+            void ctx.resume().then(play);
+        } else {
+            play();
         }
     }
 
@@ -2248,7 +2299,7 @@
 
     function showStartMenu(gameStarted) {
         pauseGame();
-        startMusicEl(AUDIO_MUSIC_INTRO, true);
+        playMusic(AUDIO_MUSIC_INTRO, true);
         elements.startScreen.removeAttribute('hidden');
         if (gameStarted) {
             elements.btnResume.disabled = false;
@@ -2270,14 +2321,14 @@
         elements.victory.hidden = true;
     }
 
-    function showLevelIntro(levelNumber, onDone) {
+    function showLevelIntro(levelNumber) {
         hideAllOverlays();
         elements.levelIntroText.textContent = `Level ${levelNumber}`;
         elements.levelIntro.hidden = false;
-        setTimeout(() => {
-            elements.levelIntro.hidden = true;
-            onDone();
-        }, LEVEL_INTRO_MS);
+    }
+
+    function hideLevelIntro() {
+        elements.levelIntro.hidden = true;
     }
 
     function showLevelComplete() {
@@ -2357,18 +2408,23 @@
         await loadLevelAtIndex(0);
     }
 
-    function startLevelWithIntro(index) {
+    async function startLevelWithIntro(index) {
+        if (game.levelTransitionActive) return;
+        game.levelTransitionActive = true;
         if (game.introMusicTimer) { clearTimeout(game.introMusicTimer); game.introMusicTimer = null; }
-        playMusic(AUDIO_MUSIC_INTRO);
-        const loadPromise = loadLevelAtIndex(index);
-        showLevelIntro(index + 1, () => {
-            void loadPromise.then(() => {
-                playMusic(AUDIO_MUSIC_LEVELS[index % AUDIO_MUSIC_LEVELS.length]);
-                resumeGame();
-            }).catch((error) => {
-                console.error('Failed to load level', index, error);
-            });
-        });
+        showLevelIntro(index + 1);
+        const minDisplayPromise = new Promise((resolve) => setTimeout(resolve, LEVEL_INTRO_MS));
+        try {
+            await loadLevelAtIndex(index);
+            playMusic(AUDIO_MUSIC_LEVELS[index % AUDIO_MUSIC_LEVELS.length]);
+            await minDisplayPromise;
+            resumeGame();
+        } catch (error) {
+            console.error('Failed to load level', index, error);
+        } finally {
+            hideLevelIntro();
+            game.levelTransitionActive = false;
+        }
     }
 
     function bindMenuControls() {
@@ -2461,6 +2517,9 @@
         bindMenuControls();
         bindSettingsControls();
         document.addEventListener('pointerdown', unlockAudio, { once: true });
+        document.addEventListener('touchstart', unlockAudio, { once: true, passive: true });
+        document.addEventListener('pointerdown', resumeAudioContext);
+        document.addEventListener('touchstart', resumeAudioContext, { passive: true });
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 pauseMusic();

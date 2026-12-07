@@ -458,6 +458,10 @@ button {
     padding: 24px;
 }
 
+.overlay-screen--solid {
+    background: #000;
+}
+
 .overlay-screen[hidden] {
     display: none;
 }
