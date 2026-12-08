@@ -1373,7 +1373,7 @@
     function drawShotItem(shot) {
         if (!shot || !shot.path.length) return;
         const isPlayer = shot.owner === 'player';
-        const color = isPlayer ? '#c6f36b' : '#ff9a4a';
+        const color = '#c6f36b';
         const context = elements.fieldContext;
         const position = shot.path[shot.path.length - 1];
         if (!position) return;
@@ -1386,11 +1386,9 @@
         const isMinigun = bossType === 'b';
         const yOffset = isHorizontal ? (isMini ? -10 : (isMinigun ? -5 : -15)) : -15;
         context.save();
-        context.fillStyle = isPlayer
-            ? 'rgba(198, 243, 107, .8)'
-            : 'rgba(255, 154, 74, .9)';
+        context.fillStyle = 'rgba(198, 243, 107, .8)';
         context.shadowColor = color;
-        context.shadowBlur = isPlayer ? 14 : 10;
+        context.shadowBlur = 14;
         if (!isHorizontal) {
             context.fillRect(
                 left + game.cellWidth * 0.46,
