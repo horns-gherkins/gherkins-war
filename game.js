@@ -1178,23 +1178,27 @@
         if (!position) return;
         const left = position.x * game.cellWidth;
         const top = position.y * game.cellHeight;
+        const isHorizontal = position.direction === 'l' || position.direction === 'r';
+        const bossIndex = !isPlayer ? parseInt(shot.owner.split('_')[1], 10) : -1;
+        const isMini = bossIndex >= 0 && game.bosses[bossIndex]?.type === 'm';
+        const yOffset = isHorizontal && isMini ? -10 : -15;
         context.save();
         context.fillStyle = isPlayer
             ? 'rgba(198, 243, 107, .8)'
             : 'rgba(255, 154, 74, .9)';
         context.shadowColor = color;
         context.shadowBlur = isPlayer ? 14 : 10;
-        if (position.direction === 'u' || position.direction === 'd') {
+        if (!isHorizontal) {
             context.fillRect(
                 left + game.cellWidth * 0.46,
-                top,
+                top + yOffset,
                 game.cellWidth * 0.08,
                 game.cellHeight,
             );
         } else {
             context.fillRect(
                 left,
-                top + game.cellHeight * 0.42,
+                top + game.cellHeight * 0.42 + yOffset,
                 game.cellWidth,
                 game.cellHeight * 0.08,
             );
