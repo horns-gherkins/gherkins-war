@@ -30,6 +30,7 @@
     const MAX_TILT_ANGLE = 30;
     const MIN_TILT_ANGLE = 3;
     const FIRE_FLASH_MS = 120;
+    const MUZZLE_FLASH_FRAME_MS = 60;
     const FLASH_EDGE_WIDTH = 6;
     const FLASH_STRIPE_HEIGHT = 2;
     const PORTAL_ANIM_MS = 180;
@@ -137,6 +138,10 @@
         borderSideBot:  { x: 420, y: 340, width: 60, height: 20 },
         borderSideL:    { x: 400, y: 280, width: 20, height: 60 },
         borderSideR:    { x: 480, y: 280, width: 20, height: 60 },
+        muzzleFlash: {
+            frame1: { x: 500, y: 240, width: 20, height: 20 },
+            frame2: { x: 540, y: 240, width: 40, height: 20 },
+        },
     };
 
     // Bounds are measured from each source sprite; bodyCenterX excludes the minigun.
@@ -1064,6 +1069,84 @@
         );
     }
 
+    function drawMuzzleFlash(context, charLeft, charTop, direction, shooterType, flashStart, scale) {
+        const elapsed = performance.now() - flashStart;
+        const sprite = elapsed < MUZZLE_FLASH_FRAME_MS
+            ? SPRITES.muzzleFlash.frame1
+            : SPRITES.muzzleFlash.frame2;
+        const sw = sprite.width * scale;
+        const sh = sprite.height * scale;
+        const cellW = TILE_SIZE * scale;
+        const cellH = TILE_SIZE * scale;
+        const isMinigun = shooterType === 'b';
+        const isMini = shooterType === 'm';
+        let cx, cy, rotation, flipX = false;
+        if (direction === 'r') {
+            rotation = 0;
+            if (isMinigun) {
+                const layout = BOSS_SPRITE_LAYOUT.r;
+                const bossLeft = charLeft + (TILE_SIZE / 2 - layout.bodyCenterX) * scale;
+                const bossTop = charTop + (11 - layout.bodyTop) * scale;
+                cx = bossLeft + layout.width * scale + sw / 2;
+                cy = bossTop + 42 * scale;
+            } else {
+                const baseY = charTop + cellH * 0.35 + sh / 2;
+                const yOffset = isMini ? 5 * scale : 0;
+                cx = charLeft + cellW - 4 * scale + sw / 2;
+                cy = baseY + yOffset;
+            }
+        } else if (direction === 'l') {
+            rotation = 0;
+            flipX = true;
+            if (isMinigun) {
+                const layout = BOSS_SPRITE_LAYOUT.l;
+                const bossLeft = charLeft + (TILE_SIZE / 2 - layout.bodyCenterX) * scale;
+                const bossTop = charTop + (11 - layout.bodyTop) * scale;
+                cx = bossLeft - sw / 2;
+                cy = bossTop + 42 * scale;
+            } else {
+                const baseY = charTop + cellH * 0.35 + sh / 2;
+                const yOffset = isMini ? 5 * scale : 0;
+                cx = charLeft + 4 * scale - sw / 2;
+                cy = baseY + yOffset;
+            }
+        } else if (direction === 'u') {
+            rotation = -Math.PI / 2;
+            if (isMinigun) {
+                const layout = BOSS_SPRITE_LAYOUT.u;
+                const bossLeft = charLeft + (TILE_SIZE / 2 - layout.bodyCenterX) * scale;
+                const bossTop = charTop + (11 - layout.bodyTop) * scale;
+                cx = bossLeft + 33 * scale;
+                cy = bossTop;
+            } else {
+                cx = charLeft + cellW / 2;
+                cy = charTop - sh + 4 * scale + sw / 2;
+            }
+        } else {
+            rotation = Math.PI / 2;
+            if (isMinigun) {
+                const layout = BOSS_SPRITE_LAYOUT.d;
+                const bossLeft = charLeft + (TILE_SIZE / 2 - layout.bodyCenterX) * scale;
+                const bossTop = charTop + (11 - layout.bodyTop) * scale;
+                cx = bossLeft + 24 * scale;
+                cy = bossTop + SPRITES.boss.d.height * scale + sh / 2;
+            } else {
+                cx = charLeft + cellW / 2;
+                cy = charTop + cellH - 8 * scale + sw / 2;
+            }
+        }
+        context.save();
+        context.translate(Math.round(cx), Math.round(cy));
+        if (rotation !== 0) context.rotate(rotation);
+        if (flipX) context.scale(-1, 1);
+        context.drawImage(
+            game.spriteSheet,
+            sprite.x, sprite.y, sprite.width, sprite.height,
+            -sw / 2, -sh / 2, sw, sh,
+        );
+        context.restore();
+    }
+
     function getHitTrembleOffset(hitTime, hitDir, now) {
         if (!hitTime || !hitDir) return { dx: 0, dy: 0 };
         const elapsed = now - hitTime;
@@ -1108,11 +1191,18 @@
             }
             const bossWidth = layout.width * scale;
             const bossHeight = sprite.height * scale;
+            const fireFlashActive = !defeatAnim && boss.fireFlash && pNow < boss.fireFlash.until;
+            if (fireFlashActive && boss.fireFlash.direction === 'u') {
+                drawMuzzleFlash(context, left, top, 'u', bossType, boss.fireFlash.start, scale);
+            }
             drawSprite(sprite, bossLeft, bossTop, bossWidth, bossHeight);
             if (!defeatAnim) {
                 const tight = game[boundsKey]?.[boss.direction];
-                if (boss.fireFlash && pNow < boss.fireFlash.until) {
+                if (fireFlashActive) {
                     drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, boss.fireFlash.direction, false);
+                    if (boss.fireFlash.direction !== 'u') {
+                        drawMuzzleFlash(context, left, top, boss.fireFlash.direction, bossType, boss.fireFlash.start, scale);
+                    }
                 } else if (boss.fireFlash) {
                     boss.fireFlash = null;
                 }
@@ -1151,17 +1241,22 @@
                 playerLeft += Math.round((Math.random() * 2 - 1) * BOSS_DEFEAT_SHAKE_PX);
                 playerTop += Math.round((Math.random() * 2 - 1) * BOSS_DEFEAT_SHAKE_PX);
             }
+            const xScale = game.cellWidth / TILE_SIZE;
+            const yScale = game.cellHeight / TILE_SIZE;
+            const fireFlashActive = !defeatAnim && game.playerFireFlash && pNow < game.playerFireFlash.until;
+            if (fireFlashActive && game.playerFireFlash.direction === 'u') {
+                drawMuzzleFlash(context, playerLeft, playerTop, 'u', 'player', game.playerFireFlash.start, xScale);
+            }
             drawSprite(sprite, playerLeft, playerTop, game.cellWidth, game.cellHeight);
             if (!defeatAnim) {
                 const tight = game.playerSpriteBounds[character.direction];
-                const xScale = game.cellWidth / TILE_SIZE;
-                const yScale = game.cellHeight / TILE_SIZE;
-                if (game.playerFireFlash) {
-                    if (pNow < game.playerFireFlash.until) {
-                        drawFlashOverlay(context, sprite, tight, playerLeft, playerTop, xScale, yScale, game.playerFireFlash.direction, true);
-                    } else {
-                        game.playerFireFlash = null;
+                if (fireFlashActive) {
+                    drawFlashOverlay(context, sprite, tight, playerLeft, playerTop, xScale, yScale, game.playerFireFlash.direction, true);
+                    if (game.playerFireFlash.direction !== 'u') {
+                        drawMuzzleFlash(context, playerLeft, playerTop, game.playerFireFlash.direction, 'player', game.playerFireFlash.start, xScale);
                     }
+                } else if (game.playerFireFlash) {
+                    game.playerFireFlash = null;
                 }
                 if (game.playerHitTime && pNow - game.playerHitTime < HIT_FLASH_MS) {
                     drawFlashOverlay(context, sprite, tight, playerLeft, playerTop, xScale, yScale, game.playerHitDir ?? 'd', true);
@@ -1182,8 +1277,10 @@
         const top = position.y * game.cellHeight;
         const isHorizontal = position.direction === 'l' || position.direction === 'r';
         const bossIndex = !isPlayer ? parseInt(shot.owner.split('_')[1], 10) : -1;
-        const isMini = bossIndex >= 0 && game.bosses[bossIndex]?.type === 'm';
-        const yOffset = isHorizontal && isMini ? -10 : -15;
+        const bossType = bossIndex >= 0 ? game.bosses[bossIndex]?.type : null;
+        const isMini = bossType === 'm';
+        const isMinigun = bossType === 'b';
+        const yOffset = isHorizontal ? (isMini ? -10 : (isMinigun ? -5 : -15)) : -15;
         context.save();
         context.fillStyle = isPlayer
             ? 'rgba(198, 243, 107, .8)'
@@ -1432,9 +1529,10 @@
     function fireBossDirection(bossIndex, direction) {
         const boss = game.bosses[bossIndex];
         if (boss.type !== 'b') playSfx('shoot');
-        const until = performance.now() + FIRE_FLASH_MS;
+        const now = performance.now();
+        const until = now + FIRE_FLASH_MS;
         boss.direction = direction;
-        boss.fireFlash = { direction, until };
+        boss.fireFlash = { direction, until, start: now };
         updateEntities();
         const range = boss.type === 'b' ? Infinity : PLAYER_SHOT_RANGE;
         spawnShot(`boss_${bossIndex}`, boss, direction, range);
@@ -1484,8 +1582,9 @@
         if (game.paused) return;
         playSfx('shoot');
         const dir = game.player.direction;
-        const until = performance.now() + FIRE_FLASH_MS;
-        game.playerFireFlash = { direction: dir, until };
+        const now = performance.now();
+        const until = now + FIRE_FLASH_MS;
+        game.playerFireFlash = { direction: dir, until, start: now };
         spawnShot('player', game.player, dir, PLAYER_SHOT_RANGE);
     }
 
