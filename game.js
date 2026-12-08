@@ -142,6 +142,24 @@
             frame1: { x: 500, y: 240, width: 20, height: 20 },
             frame2: { x: 540, y: 240, width: 40, height: 20 },
         },
+        legs: {
+            lr: [
+                { x: 524, y: 1, w: 12, h: 3 },
+                { x: 524, y: 7, w: 12, h: 3 },
+                { x: 524, y: 12, w: 12, h: 3 },
+                { x: 524, y: 17, w: 12, h: 3 },
+            ],
+            d: [
+                { x: 544, y: 1, w: 12, h: 3 },
+                { x: 544, y: 7, w: 12, h: 3 },
+                { x: 544, y: 12, w: 12, h: 3 },
+            ],
+            u: [
+                { x: 564, y: 1, w: 12, h: 3 },
+                { x: 564, y: 7, w: 12, h: 3 },
+                { x: 564, y: 12, w: 12, h: 3 },
+            ],
+        },
     };
 
     // Bounds are measured from each source sprite; bodyCenterX excludes the minigun.
@@ -162,6 +180,14 @@
         r: { width: 60, bodyCenterX: 30, bodyTop: 13 },
         u: { width: 60, bodyCenterX: 30, bodyTop: 13 },
         l: { width: 60, bodyCenterX: 30, bodyTop: 13 },
+    };
+
+    const LEG_FRAME_MS = 80;
+    const LEG_OFFSET = {
+        player: { x: 24, y: 55 },
+        boss: { d: { x: 24, y: 55 }, r: { x: 7, y: 55 }, u: { x: 24, y: 55 }, l: { x: 43, y: 55 } },
+        chili: { x: 24, y: 57 },
+        mini: { x: 24, y: 56 },
     };
 
     // DOM references and mutable game state.
@@ -1196,6 +1222,11 @@
                 drawMuzzleFlash(context, left, top, 'u', bossType, boss.fireFlash.start, scale);
             }
             drawSprite(sprite, bossLeft, bossTop, bossWidth, bossHeight);
+            const bLegOff = bossType === 'c' ? LEG_OFFSET.chili : bossType === 'm' ? LEG_OFFSET.mini : LEG_OFFSET.boss[boss.direction];
+            const bLegArr = boss.direction === 'l' || boss.direction === 'r' ? SPRITES.legs.lr : boss.direction === 'd' ? SPRITES.legs.d : SPRITES.legs.u;
+            const bLegAnim = game.characterAnimations[`boss_${bossIndex}`];
+            const bLegFrame = bLegArr[bLegAnim?.kind === 'move' ? Math.max(0, Math.floor((now - bLegAnim.start) / LEG_FRAME_MS)) % bLegArr.length : 0];
+            drawSprite({ x: bLegFrame.x, y: bLegFrame.y, width: bLegFrame.w, height: bLegFrame.h }, Math.round(bossLeft + bLegOff.x * scale), Math.round(bossTop + bLegOff.y * scale), Math.round(bLegFrame.w * scale), Math.round(bLegFrame.h * scale));
             if (!defeatAnim) {
                 const tight = game[boundsKey]?.[boss.direction];
                 if (fireFlashActive) {
@@ -1248,6 +1279,10 @@
                 drawMuzzleFlash(context, playerLeft, playerTop, 'u', 'player', game.playerFireFlash.start, xScale);
             }
             drawSprite(sprite, playerLeft, playerTop, game.cellWidth, game.cellHeight);
+            const pLegArr = character.direction === 'l' || character.direction === 'r' ? SPRITES.legs.lr : character.direction === 'd' ? SPRITES.legs.d : SPRITES.legs.u;
+            const pLegAnim = game.characterAnimations.player;
+            const pLegFrame = pLegArr[pLegAnim?.kind === 'move' ? Math.max(0, Math.floor((now - pLegAnim.start) / LEG_FRAME_MS)) % pLegArr.length : 0];
+            drawSprite({ x: pLegFrame.x, y: pLegFrame.y, width: pLegFrame.w, height: pLegFrame.h }, Math.round(playerLeft + LEG_OFFSET.player.x * xScale), Math.round(playerTop + LEG_OFFSET.player.y * yScale), Math.round(pLegFrame.w * xScale), Math.round(pLegFrame.h * yScale));
             if (!defeatAnim) {
                 const tight = game.playerSpriteBounds[character.direction];
                 if (fireFlashActive) {
