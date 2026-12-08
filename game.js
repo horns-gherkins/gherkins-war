@@ -545,7 +545,9 @@
         const anim = game.playerDefeatAnim;
         if (!anim) return;
         const elapsed = now - anim.startMs;
-        if (anim.phase === 'spin') {
+        if (anim.phase === 'hit') {
+            return;
+        } else if (anim.phase === 'spin') {
             const step = Math.floor(elapsed / BOSS_DEFEAT_SPIN_STEP_MS);
             if (step < BOSS_DEFEAT_SPIN_STEPS) {
                 game.player.direction = BOSS_DEFEAT_SPIN_DIRS[step % BOSS_DEFEAT_SPIN_DIRS.length];
@@ -585,7 +587,9 @@
         const anim = boss.defeatAnim;
         if (!anim) return;
         const elapsed = now - anim.startMs;
-        if (anim.phase === 'spin') {
+        if (anim.phase === 'hit') {
+            return;
+        } else if (anim.phase === 'spin') {
             const step = Math.floor(elapsed / BOSS_DEFEAT_SPIN_STEP_MS);
             if (step < BOSS_DEFEAT_SPIN_STEPS) {
                 boss.direction = BOSS_DEFEAT_SPIN_DIRS[step % BOSS_DEFEAT_SPIN_DIRS.length];
@@ -1600,17 +1604,19 @@
             game.playerHitDir = hitDir;
             drawField();
             if (game.playerHp <= 0) {
+                game.playerDefeatAnim = {
+                    phase: 'hit',
+                    startMs: performance.now(),
+                    playerX: game.player.x,
+                    playerY: game.player.y,
+                };
                 setTimeout(() => {
                     pauseGame();
                     clearShots();
                     pauseMusic();
                     playMusic(AUDIO_MUSIC_INTRO);
-                    game.playerDefeatAnim = {
-                        phase: 'spin',
-                        startMs: performance.now(),
-                        playerX: game.player.x,
-                        playerY: game.player.y,
-                    };
+                    game.playerDefeatAnim.phase = 'spin';
+                    game.playerDefeatAnim.startMs = performance.now();
                     game.player.direction = BOSS_DEFEAT_SPIN_DIRS[0];
                     drawField();
                 }, HIT_FLASH_MS);
@@ -1628,19 +1634,21 @@
                 boss.burstCount = 0;
                 const allDefeated = game.bosses.every((b) => b.hp <= 0);
                 const isLastLevel = game.currentLevelIndex + 1 >= (game.levelCount ?? 1);
+                boss.defeatAnim = {
+                    phase: 'hit',
+                    startMs: performance.now(),
+                    bossX: boss.x,
+                    bossY: boss.y,
+                    isLastLevel,
+                };
                 setTimeout(() => {
                     if (allDefeated) {
                         pauseGame();
                         clearShots();
                         playSfx(isLastLevel ? 'victory' : 'levelend');
                     }
-                    boss.defeatAnim = {
-                        phase: 'spin',
-                        startMs: performance.now(),
-                        bossX: boss.x,
-                        bossY: boss.y,
-                        isLastLevel,
-                    };
+                    boss.defeatAnim.phase = 'spin';
+                    boss.defeatAnim.startMs = performance.now();
                     boss.direction = BOSS_DEFEAT_SPIN_DIRS[0];
                     drawField();
                 }, HIT_FLASH_MS);
