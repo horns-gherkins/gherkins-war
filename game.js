@@ -253,6 +253,7 @@
         currentLevelIndex: 0,
         playerFireFlash: null,
         playerFireTimer: null,
+        playerLastFireTime: null,
         playerSpriteBounds: null,
         bossSpriteBounds: null,
         chiliSpriteBounds: null,
@@ -1683,9 +1684,11 @@
 
     function firePlayer() {
         if (game.paused) return;
+        const now = performance.now();
+        if (game.playerLastFireTime !== null && now - game.playerLastFireTime < PLAYER_SHOT_HOLD_MS) return;
+        game.playerLastFireTime = now;
         playSfx('shoot');
         const dir = game.player.direction;
-        const now = performance.now();
         const until = now + FIRE_FLASH_MS;
         game.playerFireFlash = { direction: dir, until, start: now };
         spawnShot('player', game.player, dir, PLAYER_SHOT_RANGE);
