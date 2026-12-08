@@ -21,6 +21,7 @@
     const BOSS_FIRE_CHANCE_RANDOM = 0.25;
     const PLAYER_SHOT_RANGE = 4;
     const PLAYER_SHOT_STEP_MS = 100;
+    const PLAYER_SHOT_HOLD_MS = 600;
     const BOSS_SHOT_STEP_MS = PLAYER_SHOT_STEP_MS / 2;
     const BURST_SHOT_DELAY_MS = 200;
     const SHOT_FADE_MS = 120;
@@ -220,6 +221,7 @@
         playerDefeatAnim: null,
         currentLevelIndex: 0,
         playerFireFlash: null,
+        playerFireTimer: null,
         playerSpriteBounds: null,
         bossSpriteBounds: null,
         chiliSpriteBounds: null,
@@ -1487,6 +1489,23 @@
         spawnShot('player', game.player, dir, PLAYER_SHOT_RANGE);
     }
 
+    function startPlayerFire() {
+        if (game.playerFireTimer !== null) return;
+        firePlayer();
+        game.playerFireTimer = setTimeout(function repeat() {
+            if (game.paused) { game.playerFireTimer = null; return; }
+            firePlayer();
+            game.playerFireTimer = setTimeout(repeat, PLAYER_SHOT_HOLD_MS);
+        }, PLAYER_SHOT_HOLD_MS);
+    }
+
+    function stopPlayerFire() {
+        if (game.playerFireTimer !== null) {
+            clearTimeout(game.playerFireTimer);
+            game.playerFireTimer = null;
+        }
+    }
+
     // Projectiles advance one tile at a time; portal travel does not consume range.
     function spawnShot(owner, shooter, direction, range) {
         const shot = {
@@ -1798,13 +1817,15 @@
             if (!event.repeat) toggleAimDirection(turnDirection);
         } else if (event.code === 'Space') {
             event.preventDefault();
-            if (!event.repeat) firePlayer();
+            if (!event.repeat) startPlayerFire();
         }
     }
 
     function handleKeyUp(event) {
         if (MOVE_KEYS[event.code] === game.keyboardDirection) {
             clearKeyboardMove();
+        } else if (event.code === 'Space') {
+            stopPlayerFire();
         }
     }
 
@@ -2273,8 +2294,11 @@
         }
         elements.fireButton.addEventListener('pointerdown', (event) => {
             event.preventDefault();
-            firePlayer();
+            startPlayerFire();
         });
+        elements.fireButton.addEventListener('pointerup', stopPlayerFire);
+        elements.fireButton.addEventListener('pointercancel', stopPlayerFire);
+        elements.fireButton.addEventListener('lostpointercapture', stopPlayerFire);
         elements.motionEnable.addEventListener('click', () => {
             void enableTilt();
             enterFullscreen();
@@ -2298,6 +2322,7 @@
         }
         clearJoystickMove();
         clearKeyboardMove();
+        stopPlayerFire();
         pauseMusic();
     }
 
@@ -2369,6 +2394,7 @@
         }
         clearJoystickMove();
         clearKeyboardMove();
+        stopPlayerFire();
         clearShots();
         game.playerFireFlash = null;
         game.terrainCanvas = null;
