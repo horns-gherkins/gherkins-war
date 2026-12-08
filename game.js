@@ -1107,6 +1107,17 @@
         );
     }
 
+    function makeLegTight(frame) {
+        const w = frame.w, h = frame.h;
+        return {
+            x: 0, y: 0, w, h,
+            rowLeft:  new Array(h).fill(0),
+            rowRight: new Array(h).fill(w - 1),
+            colTop:   new Array(w).fill(0),
+            colBot:   new Array(w).fill(h - 1),
+        };
+    }
+
     function drawRimHighlight(context, tight, drawLeft, drawTop, xScale, yScale, direction) {
         if (!tight || tight.w <= 0 || tight.h <= 0) return;
         const prevAlpha = context.globalAlpha;
@@ -1275,11 +1286,14 @@
             const bLegArr = boss.direction === 'l' || boss.direction === 'r' ? SPRITES.legs.lr : boss.direction === 'd' ? SPRITES.legs.d : SPRITES.legs.u;
             const bLegAnim = game.characterAnimations[`boss_${bossIndex}`];
             const bLegFrame = bLegArr[bLegAnim?.kind === 'move' ? Math.max(0, Math.floor((now - bLegAnim.start) / LEG_FRAME_MS)) % bLegArr.length : 0];
-            drawSprite({ x: bLegFrame.x, y: bLegFrame.y, width: bLegFrame.w, height: bLegFrame.h }, Math.round(bossLeft + bLegOff.x * scale), Math.round(bossTop + bLegOff.y * scale), Math.round(bLegFrame.w * scale), Math.round(bLegFrame.h * scale));
+            const bLegLeft = Math.round(bossLeft + bLegOff.x * scale);
+            const bLegTop = Math.round(bossTop + bLegOff.y * scale);
+            drawSprite({ x: bLegFrame.x, y: bLegFrame.y, width: bLegFrame.w, height: bLegFrame.h }, bLegLeft, bLegTop, Math.round(bLegFrame.w * scale), Math.round(bLegFrame.h * scale));
             if (!defeatAnim) {
                 const tight = game[boundsKey]?.[boss.direction];
                 if (fireFlashActive) {
                     drawRimHighlight(context, tight, bossLeft, bossTop, scale, scale, boss.fireFlash.direction);
+                    drawRimHighlight(context, makeLegTight(bLegFrame), bLegLeft, bLegTop, scale, scale, boss.fireFlash.direction);
                     drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, boss.fireFlash.direction, false);
                     if (boss.fireFlash.direction !== 'u') {
                         drawMuzzleFlash(context, left, top, boss.fireFlash.direction, bossType, boss.fireFlash.start, scale);
@@ -1332,11 +1346,14 @@
             const pLegArr = character.direction === 'l' || character.direction === 'r' ? SPRITES.legs.lr : character.direction === 'd' ? SPRITES.legs.d : SPRITES.legs.u;
             const pLegAnim = game.characterAnimations.player;
             const pLegFrame = pLegArr[pLegAnim?.kind === 'move' ? Math.max(0, Math.floor((now - pLegAnim.start) / LEG_FRAME_MS)) % pLegArr.length : 0];
-            drawSprite({ x: pLegFrame.x, y: pLegFrame.y, width: pLegFrame.w, height: pLegFrame.h }, Math.round(playerLeft + LEG_OFFSET.player.x * xScale), Math.round(playerTop + LEG_OFFSET.player.y * yScale), Math.round(pLegFrame.w * xScale), Math.round(pLegFrame.h * yScale));
+            const pLegLeft = Math.round(playerLeft + LEG_OFFSET.player.x * xScale);
+            const pLegTop = Math.round(playerTop + LEG_OFFSET.player.y * yScale);
+            drawSprite({ x: pLegFrame.x, y: pLegFrame.y, width: pLegFrame.w, height: pLegFrame.h }, pLegLeft, pLegTop, Math.round(pLegFrame.w * xScale), Math.round(pLegFrame.h * yScale));
             if (!defeatAnim) {
                 const tight = game.playerSpriteBounds[character.direction];
                 if (fireFlashActive) {
                     drawRimHighlight(context, tight, playerLeft, playerTop, xScale, yScale, game.playerFireFlash.direction);
+                    drawRimHighlight(context, makeLegTight(pLegFrame), pLegLeft, pLegTop, xScale, yScale, game.playerFireFlash.direction);
                     drawFlashOverlay(context, sprite, tight, playerLeft, playerTop, xScale, yScale, game.playerFireFlash.direction, true);
                     if (game.playerFireFlash.direction !== 'u') {
                         drawMuzzleFlash(context, playerLeft, playerTop, game.playerFireFlash.direction, 'player', game.playerFireFlash.start, xScale);
