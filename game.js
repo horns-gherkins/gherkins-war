@@ -1037,12 +1037,24 @@
                     }
                 }
             }
+            const colTop = new Array(sprite.width).fill(-1);
+            const colBot = new Array(sprite.width).fill(-1);
+            for (let x = 0; x < sprite.width; x++) {
+                for (let y = 0; y < sprite.height; y++) {
+                    if (data[(y * sprite.width + x) * 4 + 3] > 10) {
+                        if (colTop[x] < 0) colTop[x] = y;
+                        colBot[x] = y;
+                    }
+                }
+            }
             bounds[dir] = {
                 x: minX, y: minY,
                 w: maxX >= 0 ? maxX - minX + 1 : 0,
                 h: maxY >= 0 ? maxY - minY + 1 : 0,
                 rowRight: rowRight.slice(minY < sprite.height ? minY : 0, maxY >= 0 ? maxY + 1 : 0),
                 rowLeft: rowLeft.slice(minY < sprite.height ? minY : 0, maxY >= 0 ? maxY + 1 : 0),
+                colTop: colTop.slice(minX < sprite.width ? minX : 0, maxX >= 0 ? maxX + 1 : 0),
+                colBot: colBot.slice(minX < sprite.width ? minX : 0, maxX >= 0 ? maxX + 1 : 0),
             };
         }
         return bounds;
@@ -1093,6 +1105,43 @@
             drawLeft + tight.x * xScale, drawTop + tight.y * yScale,
             tight.w * xScale, tight.h * yScale,
         );
+    }
+
+    function drawRimHighlight(context, tight, drawLeft, drawTop, xScale, yScale, direction) {
+        if (!tight || tight.w <= 0 || tight.h <= 0) return;
+        const prevAlpha = context.globalAlpha;
+        const prevFill = context.fillStyle;
+        context.globalAlpha = 1;
+        context.fillStyle = '#ffffff';
+        if (direction === 'l' || direction === 'r') {
+            const rowData = direction === 'l' ? tight.rowLeft : tight.rowRight;
+            for (let i = 0; i < rowData.length; i++) {
+                const col = rowData[i];
+                if (col < 0) continue;
+                const py = Math.round(drawTop + (tight.y + i) * yScale);
+                const ph = Math.max(1, Math.round(yScale));
+                if (direction === 'l') {
+                    context.fillRect(Math.round(drawLeft + col * xScale), py, 2, ph);
+                } else {
+                    context.fillRect(Math.round(drawLeft + (col - 1) * xScale), py, 2, ph);
+                }
+            }
+        } else {
+            const colData = direction === 'u' ? tight.colTop : tight.colBot;
+            for (let j = 0; j < colData.length; j++) {
+                const row = colData[j];
+                if (row < 0) continue;
+                const px = Math.round(drawLeft + (tight.x + j) * xScale);
+                const pw = Math.max(1, Math.round(xScale));
+                if (direction === 'u') {
+                    context.fillRect(px, Math.round(drawTop + (tight.y + row) * yScale) - 2, pw, 2);
+                } else {
+                    context.fillRect(px, Math.round(drawTop + (tight.y + row + 1) * yScale) - 3, pw, 2);
+                }
+            }
+        }
+        context.globalAlpha = prevAlpha;
+        context.fillStyle = prevFill;
     }
 
     function drawMuzzleFlash(context, charLeft, charTop, direction, shooterType, flashStart, scale) {
@@ -1230,6 +1279,7 @@
             if (!defeatAnim) {
                 const tight = game[boundsKey]?.[boss.direction];
                 if (fireFlashActive) {
+                    drawRimHighlight(context, tight, bossLeft, bossTop, scale, scale, boss.fireFlash.direction);
                     drawFlashOverlay(context, sprite, tight, bossLeft, bossTop, scale, scale, boss.fireFlash.direction, false);
                     if (boss.fireFlash.direction !== 'u') {
                         drawMuzzleFlash(context, left, top, boss.fireFlash.direction, bossType, boss.fireFlash.start, scale);
@@ -1286,6 +1336,7 @@
             if (!defeatAnim) {
                 const tight = game.playerSpriteBounds[character.direction];
                 if (fireFlashActive) {
+                    drawRimHighlight(context, tight, playerLeft, playerTop, xScale, yScale, game.playerFireFlash.direction);
                     drawFlashOverlay(context, sprite, tight, playerLeft, playerTop, xScale, yScale, game.playerFireFlash.direction, true);
                     if (game.playerFireFlash.direction !== 'u') {
                         drawMuzzleFlash(context, playerLeft, playerTop, game.playerFireFlash.direction, 'player', game.playerFireFlash.start, xScale);
