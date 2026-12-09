@@ -4,7 +4,7 @@
     const SPRITE_SHEET_SIZE = 666;
     const ORIENTATION_QUERY = '(orientation: landscape)';
     const TILE_SIZE = 60;
-    const LEVEL_FILES = Array.from({ length: 20 }, (_, index) =>
+    const LEVEL_FILES = Array.from({ length: 4 }, (_, index) =>
         `levels/level${String(index + 1).padStart(3, '0')}.csv?v=50`);
     const WATER_ROTATIONS = [0, 90, 180, 270];
     const CHARACTER_SPEED_FACTOR = 0.67;
@@ -55,6 +55,7 @@
         'assets/sounds/song01.ogg',
         'assets/sounds/song02.ogg',
         'assets/sounds/song03.ogg',
+        'assets/sounds/song04.ogg',
     ];
     const AUDIO_SFX_FILES = {
         move: 'assets/sounds/sfx_move.ogg',
@@ -2363,7 +2364,7 @@
         const ctx = audio.ctx;
         if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
             void ctx.resume().then(() => {
-                audioLog('[audio] ctx resumed from ' + ctx.state + ' → ' + ctx.state);
+                console.log('[audio] ctx resumed from ' + ctx.state + ' → ' + ctx.state);
                 if (!audio.musicNode && audio.currentUrl && game.musicEnabled) {
                     resumeMusic();
                 }
