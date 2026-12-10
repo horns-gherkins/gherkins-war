@@ -717,10 +717,11 @@
         for (let i = 0; i < game.bosses.length; i++) {
             if (game.bosses[i].hp <= 0 && !game.bosses[i].defeatAnim) continue;
             const bossIndex = i;
+            const bLegAnimSnapshot = game.characterAnimations[`boss_${bossIndex}`];
             const visual = getBossVisual(bossIndex, now);
             depthLayers.push({
                 depth: visual.y * 4 + 2,
-                draw: () => drawBoss(bossIndex, now, visual),
+                draw: () => drawBoss(bossIndex, now, visual, bLegAnimSnapshot),
             });
         }
         const playerVisual = getCharacterVisual('player', now);
@@ -1274,7 +1275,7 @@
         return { dx: vec.x * px, dy: vec.y * py };
     }
 
-    function drawBoss(bossIndex, now, visual = getBossVisual(bossIndex, now)) {
+    function drawBoss(bossIndex, now, visual = getBossVisual(bossIndex, now), bLegAnimSnapshot = game.characterAnimations[`boss_${bossIndex}`]) {
         const context = elements.fieldContext;
         const boss = game.bosses[bossIndex];
         const tremble = getHitTrembleOffset(boss.hitTime, boss.hitDir, now);
@@ -1315,8 +1316,7 @@
             drawSprite(sprite, bossLeft, bossTop, bossWidth, bossHeight);
             const bLegOff = bossType === 'c' ? LEG_OFFSET.chili : bossType === 'm' ? LEG_OFFSET.mini : bossType === 'i' ? LEG_OFFSET.miniChili : LEG_OFFSET.boss[boss.direction];
             const bLegArr = boss.direction === 'l' || boss.direction === 'r' ? SPRITES.legs.lr : boss.direction === 'd' ? SPRITES.legs.d : SPRITES.legs.u;
-            const bLegAnim = game.characterAnimations[`boss_${bossIndex}`];
-            const bLegFrame = bLegArr[bLegAnim?.kind === 'move' ? Math.max(0, Math.floor((now - bLegAnim.start) / LEG_FRAME_MS)) % bLegArr.length : 0];
+            const bLegFrame = bLegArr[bLegAnimSnapshot?.kind === 'move' ? Math.max(0, Math.floor((now - bLegAnimSnapshot.start) / LEG_FRAME_MS)) % bLegArr.length : 0];
             const bLegLeft = Math.round(bossLeft + bLegOff.x * scale);
             const bLegTop = Math.round(bossTop + bLegOff.y * scale);
             drawSprite({ x: bLegFrame.x, y: bLegFrame.y, width: bLegFrame.w, height: bLegFrame.h }, bLegLeft, bLegTop, Math.round(bLegFrame.w * scale), Math.round(bLegFrame.h * scale));
