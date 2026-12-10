@@ -10,7 +10,7 @@
     const CHARACTER_SPEED_FACTOR = 0.67;
     const WATER_SPEED_FACTOR = 0.6;
     const PLAYER_HP = 5;
-    const BOSS_HP = { m: 5, b: 10, c: 15 };
+    const BOSS_HP = { m: 5, i: 5, b: 10, c: 15 };
     const HIT_FLASH_MS = 250;
     const HIT_TREMBLE_PX = 1;
     const LEVEL_INTRO_MS = 1000;
@@ -122,6 +122,12 @@
             u: { x: 120, y: 320, width: 60, height: 80 },
             l: { x: 180, y: 320, width: 60, height: 80 },
         },
+        miniChili: {
+            d: { x: 0, y: 400, width: 60, height: 80 },
+            r: { x: 60, y: 400, width: 60, height: 80 },
+            u: { x: 120, y: 400, width: 60, height: 80 },
+            l: { x: 180, y: 400, width: 60, height: 80 },
+        },
         portal: {
             floor: { x: 0, y: 180, width: 60, height: 60 },
             left: { x: 160, y: 160, width: 20, height: 80 },
@@ -182,6 +188,12 @@
         u: { width: 60, bodyCenterX: 30, bodyTop: 13 },
         l: { width: 60, bodyCenterX: 30, bodyTop: 13 },
     };
+    const MINI_CHILI_SPRITE_LAYOUT = {
+        d: { width: 60, bodyCenterX: 30, bodyTop: 13 },
+        r: { width: 60, bodyCenterX: 30, bodyTop: 13 },
+        u: { width: 60, bodyCenterX: 30, bodyTop: 13 },
+        l: { width: 60, bodyCenterX: 30, bodyTop: 13 },
+    };
 
     const LEG_FRAME_MS = 80;
     const LEG_OFFSET = {
@@ -189,6 +201,7 @@
         boss: { d: { x: 24, y: 55 }, r: { x: 7, y: 55 }, u: { x: 24, y: 55 }, l: { x: 43, y: 55 } },
         chili: { x: 24, y: 57 },
         mini: { x: 24, y: 56 },
+        miniChili: { x: 24, y: 56 },
     };
 
     // DOM references and mutable game state.
@@ -259,6 +272,7 @@
         bossSpriteBounds: null,
         chiliSpriteBounds: null,
         miniSpriteBounds: null,
+        miniChiliSpriteBounds: null,
         flashCanvas: null,
         wallDepthLayers: null,
         moveTimer: null,
@@ -430,7 +444,7 @@
             for (let x = 0; x < columns; x++) {
                 const token = rows[y][x];
                 const directionList = portalDirections[token];
-                if (!['_', 'p', 'b', 'c', 'm', 'w', 'o', 't', 's'].includes(token) && !directionList) {
+                if (!['_', 'p', 'b', 'c', 'm', 'i', 'w', 'o', 't', 's'].includes(token) && !directionList) {
                     throw new Error(`${path} has unknown tile "${token}" at row ${y + 1}, column ${x + 1}.`);
                 }
 
@@ -443,7 +457,7 @@
                 } else if (token === 'p') {
                     if (player) throw new Error(`${path} must contain exactly one [p] tile.`);
                     player = { x, y, direction: 'r' };
-                } else if (token === 'b' || token === 'c' || token === 'm') {
+                } else if (token === 'b' || token === 'c' || token === 'm' || token === 'i') {
                     bosses.push({ x, y, direction: 'd', type: token });
                 } else if (token === 's') {
                     const key = tileKey(x, y);
@@ -683,7 +697,7 @@
     }
 
     function drawField(now = performance.now()) {
-        if (!game.spriteSheet) return;
+        if (!game.spriteSheet || game.walls.length === 0) return;
         if (game.animationFrame !== null) {
             cancelAnimationFrame(game.animationFrame);
             game.animationFrame = null;
@@ -1182,7 +1196,7 @@
         const cellW = TILE_SIZE * scale;
         const cellH = TILE_SIZE * scale;
         const isMinigun = shooterType === 'b';
-        const isMini = shooterType === 'm';
+        const isMini = shooterType === 'm' || shooterType === 'i';
         let cx, cy, rotation, flipX = false;
         if (direction === 'r') {
             rotation = 0;
@@ -1280,9 +1294,9 @@
             drawSprite(circleSprite, circleLeft, circleTop, circleSprite.width * scale, circleSprite.height * scale);
         } else {
             const bossType = boss.type ?? 'b';
-            const spriteSet = bossType === 'c' ? SPRITES.chili : bossType === 'm' ? SPRITES.mini : SPRITES.boss;
-            const layoutSet = bossType === 'c' ? CHILI_SPRITE_LAYOUT : bossType === 'm' ? MINI_SPRITE_LAYOUT : BOSS_SPRITE_LAYOUT;
-            const boundsKey = bossType === 'c' ? 'chiliSpriteBounds' : bossType === 'm' ? 'miniSpriteBounds' : 'bossSpriteBounds';
+            const spriteSet = bossType === 'c' ? SPRITES.chili : bossType === 'm' ? SPRITES.mini : bossType === 'i' ? SPRITES.miniChili : SPRITES.boss;
+            const layoutSet = bossType === 'c' ? CHILI_SPRITE_LAYOUT : bossType === 'm' ? MINI_SPRITE_LAYOUT : bossType === 'i' ? MINI_CHILI_SPRITE_LAYOUT : BOSS_SPRITE_LAYOUT;
+            const boundsKey = bossType === 'c' ? 'chiliSpriteBounds' : bossType === 'm' ? 'miniSpriteBounds' : bossType === 'i' ? 'miniChiliSpriteBounds' : 'bossSpriteBounds';
             const layout = layoutSet[boss.direction];
             const sprite = spriteSet[boss.direction];
             const scale = game.cellWidth / TILE_SIZE;
@@ -1299,7 +1313,7 @@
                 drawMuzzleFlash(context, left, top, 'u', bossType, boss.fireFlash.start, scale);
             }
             drawSprite(sprite, bossLeft, bossTop, bossWidth, bossHeight);
-            const bLegOff = bossType === 'c' ? LEG_OFFSET.chili : bossType === 'm' ? LEG_OFFSET.mini : LEG_OFFSET.boss[boss.direction];
+            const bLegOff = bossType === 'c' ? LEG_OFFSET.chili : bossType === 'm' ? LEG_OFFSET.mini : bossType === 'i' ? LEG_OFFSET.miniChili : LEG_OFFSET.boss[boss.direction];
             const bLegArr = boss.direction === 'l' || boss.direction === 'r' ? SPRITES.legs.lr : boss.direction === 'd' ? SPRITES.legs.d : SPRITES.legs.u;
             const bLegAnim = game.characterAnimations[`boss_${bossIndex}`];
             const bLegFrame = bLegArr[bLegAnim?.kind === 'move' ? Math.max(0, Math.floor((now - bLegAnim.start) / LEG_FRAME_MS)) % bLegArr.length : 0];
@@ -1398,7 +1412,7 @@
         const isHorizontal = position.direction === 'l' || position.direction === 'r';
         const bossIndex = !isPlayer ? parseInt(shot.owner.split('_')[1], 10) : -1;
         const bossType = bossIndex >= 0 ? game.bosses[bossIndex]?.type : null;
-        const isMini = bossType === 'm';
+        const isMini = bossType === 'm' || bossType === 'i';
         const isMinigun = bossType === 'b';
         const yOffset = isHorizontal ? (isMini ? -10 : (isMinigun ? -5 : -15)) : -15;
         context.save();
@@ -1919,7 +1933,7 @@
     function getBossStepMs(bossIndex) {
         const boss = game.bosses[bossIndex];
         const isOnWater = game.waterTiles.has(tileKey(boss.x, boss.y));
-        const baseMs = boss.type === 'c' ? BOSS_STEP_MS_FAST : BOSS_STEP_MS;
+        const baseMs = boss.type === 'c' || boss.type === 'i' ? BOSS_STEP_MS_FAST : BOSS_STEP_MS;
         return baseMs / movementSpeedFactor(isOnWater);
     }
 
@@ -2768,6 +2782,7 @@
         game.bossSpriteBounds = computeSpriteTightBounds(context, SPRITES.boss);
         game.chiliSpriteBounds = computeSpriteTightBounds(context, SPRITES.chili);
         game.miniSpriteBounds = computeSpriteTightBounds(context, SPRITES.mini);
+        game.miniChiliSpriteBounds = computeSpriteTightBounds(context, SPRITES.miniChili);
 
         loadAudioSettings();
         bindControls();
