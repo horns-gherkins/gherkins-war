@@ -797,6 +797,21 @@
             }
         }
 
+        context.fillStyle = 'rgba(0, 0, 0, 0.25)';
+        for (let x = 0; x < game.columns; x++) {
+            if (game.walls[0][x]) continue;
+            if (game.voidTiles.has(tileKey(x, 0))) continue;
+            context.fillRect(x * game.cellWidth, 0, game.cellWidth, 15);
+        }
+        for (let y = 0; y < game.rows - 1; y++) {
+            for (let x = 0; x < game.columns; x++) {
+                if (!game.walls[y][x]) continue;
+                if (game.walls[y + 1][x]) continue;
+                if (game.voidTiles.has(tileKey(x, y + 1))) continue;
+                context.fillRect(x * game.cellWidth, (y + 1) * game.cellHeight, game.cellWidth, 15);
+            }
+        }
+
         context.restore();
 
         const pitX = BORDER_BLACK_W;
