@@ -925,7 +925,7 @@
             && portal.wall.x === x
             && portal.wall.y === y
             && portal.direction === (game.tiltSide === 'left' ? 'r' : 'l'));
-        context.fillStyle = portalSide ? '#fff' : '#8a8a8a';
+        context.fillStyle = portalSide ? '#fff' : isConcrete ? '#198916' : '#8a8a8a';
         if (game.tiltSide === 'left' && hasOpenRight) {
             context.fillRect(
                 left + game.cellWidth - game.tiltEdgeWidth,
