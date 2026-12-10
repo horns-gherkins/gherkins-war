@@ -712,8 +712,13 @@
         context.translate(gridOriginX, gridOriginY);
 
         drawTopBoundary();
-        for (const shot of game.shots) drawShotItem(shot);
         const depthLayers = [...(game.wallDepthLayers ?? [])];
+        for (const shot of game.shots) {
+            if (!shot?.path.length) continue;
+            const pos = shot.path[shot.path.length - 1];
+            if (!pos) continue;
+            depthLayers.push({ depth: pos.y * 4 + 1, draw: () => drawShotItem(shot) });
+        }
         for (let i = 0; i < game.bosses.length; i++) {
             if (game.bosses[i].hp <= 0 && !game.bosses[i].defeatAnim) continue;
             const bossIndex = i;
@@ -2067,6 +2072,9 @@
         const previousColumns = game.columns;
         const previousRows = game.rows;
         chooseDimensions();
+        if (!game.walls) {
+            return;
+        }
         if (game.columns !== previousColumns || game.rows !== previousRows) {
             const rotationTurns = game.columns > previousColumns ? 1 : -1;
             rotateLevel(previousColumns, previousRows, rotationTurns);
