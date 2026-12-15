@@ -2802,7 +2802,11 @@
         document.addEventListener('touchstart', resumeAudioContext, { passive: true });
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
-                pauseMusic();
+                if (elements.startScreen.hidden) {
+                    showStartMenu(true);
+                } else {
+                    pauseMusic();
+                }
             } else if (!game.paused) {
                 resumeMusic();
             }
