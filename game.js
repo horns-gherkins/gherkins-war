@@ -1084,14 +1084,18 @@
                     }
                 }
             }
+            const slicedRowRight = rowRight.slice(minY < sprite.height ? minY : 0, maxY >= 0 ? maxY + 1 : 0);
+            const slicedRowLeft = rowLeft.slice(minY < sprite.height ? minY : 0, maxY >= 0 ? maxY + 1 : 0);
+            const slicedColTop = colTop.slice(minX < sprite.width ? minX : 0, maxX >= 0 ? maxX + 1 : 0);
+            const slicedColBot = colBot.slice(minX < sprite.width ? minX : 0, maxX >= 0 ? maxX + 1 : 0);
             bounds[dir] = {
                 x: minX, y: minY,
                 w: maxX >= 0 ? maxX - minX + 1 : 0,
                 h: maxY >= 0 ? maxY - minY + 1 : 0,
-                rowRight: rowRight.slice(minY < sprite.height ? minY : 0, maxY >= 0 ? maxY + 1 : 0),
-                rowLeft: rowLeft.slice(minY < sprite.height ? minY : 0, maxY >= 0 ? maxY + 1 : 0),
-                colTop: colTop.slice(minX < sprite.width ? minX : 0, maxX >= 0 ? maxX + 1 : 0),
-                colBot: colBot.slice(minX < sprite.width ? minX : 0, maxX >= 0 ? maxX + 1 : 0),
+                rowRight: slicedRowRight.map(v => v >= 0 ? v - minX : -1),
+                rowLeft: slicedRowLeft.map(v => v >= 0 ? v - minX : -1),
+                colTop: slicedColTop.map(v => v >= 0 ? v - minY : -1),
+                colBot: slicedColBot.map(v => v >= 0 ? v - minY : -1),
             };
         }
         return bounds;
@@ -1109,9 +1113,9 @@
                 if (col < 0) continue;
                 const rowY = drawTop + (tight.y + i) * yScale;
                 if (direction === 'r') {
-                    context.fillRect(drawLeft + (col + 1) * xScale - lrEdgeWidth, rowY, lrEdgeWidth, yScale);
+                    context.fillRect(drawLeft + (tight.x + col + 1) * xScale - lrEdgeWidth, rowY, lrEdgeWidth, yScale);
                 } else {
-                    context.fillRect(drawLeft + col * xScale, rowY, lrEdgeWidth, yScale);
+                    context.fillRect(drawLeft + (tight.x + col) * xScale, rowY, lrEdgeWidth, yScale);
                 }
             }
             return;
@@ -1169,9 +1173,9 @@
                 const py = Math.round(drawTop + (tight.y + i) * yScale);
                 const ph = Math.max(1, Math.round(yScale));
                 if (direction === 'l') {
-                    context.fillRect(Math.round(drawLeft + col * xScale), py, 2, ph);
+                    context.fillRect(Math.round(drawLeft + (tight.x + col) * xScale), py, 2, ph);
                 } else {
-                    context.fillRect(Math.round(drawLeft + (col - 1) * xScale), py, 2, ph);
+                    context.fillRect(Math.round(drawLeft + (tight.x + col - 1) * xScale), py, 2, ph);
                 }
             }
         } else {
@@ -2072,7 +2076,7 @@
         const previousColumns = game.columns;
         const previousRows = game.rows;
         chooseDimensions();
-        if (!game.walls) {
+        if (game.walls.length === 0) {
             return;
         }
         if (game.columns !== previousColumns || game.rows !== previousRows) {
